@@ -1,0 +1,15 @@
+name = "4ksj-bark"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# 首次让 iPhone 上的 Bark App 注册设备时保持 true；
+# 注册成功后改成 "false" 再执行 `npx wrangler deploy`，即可关闭新设备注册。
+ALLOW_NEW_DEVICE = "true"
+ALLOW_QUERY_NUMS = "true"
+
+[[d1_databases]]
+binding = "database"
+database_name = "4ksj-bark-db"
+database_id = "f6cf7646-908c-4fb4-9948-c23b91ab4699"

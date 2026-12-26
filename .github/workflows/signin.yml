@@ -45,6 +45,10 @@ jobs:
       FOURKSJ_NTFY_URL: ${{ vars.FOURKSJ_NTFY_URL }}
       FOURKSJ_NTFY_TOPIC: ${{ vars.FOURKSJ_NTFY_TOPIC }}
       FOURKSJ_NTFY_TOKEN: ${{ secrets.FOURKSJ_NTFY_TOKEN }}
+      # 自建 Bark 推送（deploy/bark-worker 部署到 Cloudflare Workers）：URL 放 Variables，设备 key 放 Secrets
+      FOURKSJ_BARK_URL: ${{ vars.FOURKSJ_BARK_URL }}
+      FOURKSJ_BARK_KEY: ${{ secrets.FOURKSJ_BARK_KEY }}
+      FOURKSJ_BARK_GROUP: ${{ vars.FOURKSJ_BARK_GROUP || '4KSJ' }}
       # 若配置了第二个账号（仅密码登录/签到模式有效），可在仓库 Secrets 中添加以下两项
       FOURKSJ_USERNAME_2: ${{ secrets.FOURKSJ_USERNAME_2 }}
       FOURKSJ_PASSWORD_2: ${{ secrets.FOURKSJ_PASSWORD_2 }}

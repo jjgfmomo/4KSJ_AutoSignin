@@ -426,18 +426,45 @@ class V2FreeConfigAndCliTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_settings(env=env3)
 
+    def test_load_settings_bark_env_fallback_and_validation(self):
+        env = dict(self.base_env)
+        env.update({
+            "V2FREE_BARK_URL": "https://bark.example.com",
+            "V2FREE_BARK_KEY": "deviceKey123",
+            "V2FREE_BARK_GROUP": "V2FREE",
+        })
+        settings = load_settings(env=env)
+        self.assertIn("bark", settings.notify.enabled_services())
+        self.assertEqual(settings.notify.bark_url, "https://bark.example.com")
+        self.assertEqual(settings.notify.bark_key, "deviceKey123")
+        self.assertEqual(settings.notify.bark_group, "V2FREE")
+        public = json.dumps(settings.public_dict(), ensure_ascii=False)
+        self.assertNotIn("deviceKey123", public)
+
+        # 回退 FOURKSJ_BARK_*，且 V2FREE_* 优先
+        env2 = dict(self.base_env)
+        env2.update({"FOURKSJ_BARK_URL": "https://fallback-bark.example.com", "FOURKSJ_BARK_KEY": "sharedKey"})
+        settings2 = load_settings(env=env2)
+        self.assertEqual(settings2.notify.bark_url, "https://fallback-bark.example.com")
+        self.assertEqual(settings2.notify.bark_key, "sharedKey")
+        self.assertEqual(settings2.notify.bark_group, "4KSJ")
+
+        env3 = dict(self.base_env, V2FREE_BARK_URL="https://bark.example.com")
+        with self.assertRaises(ConfigError):
+            load_settings(env=env3)
+
     def test_cli_json_success_and_version(self):
         code, out, err = self.run_cli(["--json", "--skip-notify"], self.base_env)
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(payload["service"], "v2free")
-        self.assertEqual(payload["version"], "2.3.0")
+        self.assertEqual(payload["version"], "2.4.0")
         self.assertEqual(payload["status"], "success")
         self.assertNotIn("secret-pass", out + err)
 
         code, out, err = self.run_cli(["--version"], {})
         self.assertEqual(code, 0)
-        self.assertIn("v2free 2.3.0", out)
+        self.assertIn("v2free 2.4.0", out)
 
     def test_cli_text_output_and_failure_exit_1(self):
         code, out, err = self.run_cli(["--skip-notify"], self.base_env)

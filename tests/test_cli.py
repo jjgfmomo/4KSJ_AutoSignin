@@ -42,7 +42,7 @@ class CliTests(unittest.TestCase):
         code, out, err = run_cli(["run", "--json", "--skip-notify"], self.env)
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
-        self.assertEqual(payload["version"], "2.3.0")
+        self.assertEqual(payload["version"], "2.4.0")
         self.assertEqual(payload["totals"]["success"], 1)
         self.assertEqual(payload["totals"]["delta"], 12)
         account = payload["accounts"][0]
@@ -181,7 +181,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         code, out, err = run_cli(["--version"], {})
         self.assertEqual(code, 0)
-        self.assertIn("4ksj 2.3.0", out)
+        self.assertIn("4ksj 2.4.0", out)
 
 
 if __name__ == "__main__":

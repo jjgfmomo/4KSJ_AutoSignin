@@ -47,6 +47,10 @@ jobs:
       V2FREE_NTFY_URL: ${{ vars.V2FREE_NTFY_URL || vars.FOURKSJ_NTFY_URL }}
       V2FREE_NTFY_TOPIC: ${{ vars.V2FREE_NTFY_TOPIC || vars.FOURKSJ_NTFY_TOPIC }}
       V2FREE_NTFY_TOKEN: ${{ secrets.V2FREE_NTFY_TOKEN || secrets.FOURKSJ_NTFY_TOKEN }}
+      # 自建 Bark 推送（deploy/bark-worker 部署到 Cloudflare Workers）；V2FREE_ 未设置时回退共用 FOURKSJ_
+      V2FREE_BARK_URL: ${{ vars.V2FREE_BARK_URL || vars.FOURKSJ_BARK_URL }}
+      V2FREE_BARK_KEY: ${{ secrets.V2FREE_BARK_KEY || secrets.FOURKSJ_BARK_KEY }}
+      V2FREE_BARK_GROUP: ${{ vars.V2FREE_BARK_GROUP || vars.FOURKSJ_BARK_GROUP }}
       # 可选：与 4KSJ 工作流共用通知通道（V2FREE_ 前缀未设置时回退）
       FOURKSJ_SERVERCHAN_KEY: ${{ secrets.FOURKSJ_SERVERCHAN_KEY }}
       FOURKSJ_PUSHPLUS_TOKEN: ${{ secrets.FOURKSJ_PUSHPLUS_TOKEN }}
@@ -61,15 +65,20 @@ jobs:
           CHECK_EMAIL: ${{ secrets.V2FREE_EMAIL }}
           CHECK_PASSWORD: ${{ secrets.V2FREE_PASSWORD }}
           CHECK_COOKIE: ${{ secrets.V2FREE_COOKIE }}
+          CHECK_BARK_URL: ${{ vars.V2FREE_BARK_URL || vars.FOURKSJ_BARK_URL }}
+          CHECK_BARK_KEY: ${{ secrets.V2FREE_BARK_KEY || secrets.FOURKSJ_BARK_KEY }}
         run: |
           python3 - <<'PY'
           import os
           email = os.environ.get("CHECK_EMAIL", "").strip()
           password = os.environ.get("CHECK_PASSWORD", "")
           cookie = os.environ.get("CHECK_COOKIE", "").strip()
+          bark_url = os.environ.get("CHECK_BARK_URL", "").strip()
+          bark_key = os.environ.get("CHECK_BARK_KEY", "").strip()
           print(f"V2FREE_EMAIL 已配置：{'是' if email else '否'}")
           print(f"V2FREE_PASSWORD 已配置：{'是' if password else '否'}")
           print(f"V2FREE_COOKIE 已配置：{'是' if cookie else '否'}")
+          print(f"Bark 推送已配置：{'是' if bark_url and bark_key else '否'}")
           if cookie:
               print("使用 Cookie 会话模式（V2FREE_COOKIE 优先）")
           elif email and password:

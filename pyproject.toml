@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fourksj-autosignin"
-version = "2.3.0"
+version = "2.4.0"
 description = "4KSJ AutoSignin：零依赖的 4ksj.org 每日自动登录与 V2free 每日签到工具（支持 Cookie 会话、密码登录、随机延迟、通知、Docker、GitHub Actions）"
 readme = "README.md"
 requires-python = ">=3.9"

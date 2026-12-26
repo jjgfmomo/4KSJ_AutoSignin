@@ -89,6 +89,80 @@ class NotifierTests(unittest.TestCase):
         self.assertFalse(result2.ok)
         self.assertIn("down", result2.detail)
 
+    def test_bark_push_payload_and_group(self):
+        calls = []
+
+        def fake(url, data, headers, timeout):
+            calls.append((url, data, headers))
+            return 200, b'{"code":200,"message":"success","timestamp":123}'
+
+        notifier = Notifier(
+            NotifyConfig(bark_url="https://bark.example.com/", bark_key="deviceKey123", bark_group="4KSJ"),
+            request_fn=fake,
+        )
+        results = notifier.send("V2FREE 每日签到：签到成功", "第一行\n第二行")
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0].ok)
+        self.assertEqual(results[0].service, "bark")
+        self.assertEqual(results[0].detail, "success")
+        self.assertEqual(calls[0][0], "https://bark.example.com/push")
+        body = json.loads(calls[0][1].decode("utf-8"))
+        self.assertEqual(body["device_key"], "deviceKey123")
+        self.assertEqual(body["title"], "V2FREE 每日签到：签到成功")
+        self.assertIn("第二行", body["body"])
+        self.assertEqual(body["group"], "4KSJ")
+        self.assertEqual(calls[0][2]["Content-Type"], "application/json; charset=utf-8")
+        # Cloudflare 会拦截 Python-urllib 默认 UA（error 1010），Bark 请求必须带正常 UA
+        self.assertEqual(calls[0][2]["User-Agent"], "4KSJ-AutoSignin/2.4")
+
+    def test_bark_long_body_truncated_without_breaking_utf8(self):
+        calls = []
+
+        def fake(url, data, headers, timeout):
+            calls.append(data)
+            return 200, b'{"code":200,"message":"success"}'
+
+        notifier = Notifier(
+            NotifyConfig(bark_url="https://bark.example.com", bark_key="k", bark_group=""),
+            request_fn=fake,
+        )
+        results = notifier.send("标题" * 200, "签到详情" * 2000)
+        self.assertTrue(results[0].ok)
+        body = json.loads(calls[0].decode("utf-8"))
+        self.assertLessEqual(len(body["body"].encode("utf-8")), 2800)
+        self.assertTrue(body["body"].endswith("…"))
+        self.assertLessEqual(len(body["title"].encode("utf-8")), 300)
+        self.assertTrue(body["title"].endswith("…"))
+        self.assertNotIn("group", body)
+
+    def test_bark_failure_is_reported_not_raised(self):
+        notifier = Notifier(
+            NotifyConfig(bark_url="https://bark.example.com", bark_key="k"),
+            request_fn=lambda *_: (400, b'{"code":400,"message":"push failed: BadDeviceToken"}'),
+        )
+        result = notifier.send("t", "c")[0]
+        self.assertFalse(result.ok)
+        self.assertIn("BadDeviceToken", result.detail)
+
+        def boom(*_):
+            raise RuntimeError("network down")
+
+        notifier2 = Notifier(
+            NotifyConfig(bark_url="https://bark.example.com", bark_key="k"),
+            request_fn=boom,
+        )
+        result2 = notifier2.send("t", "c")[0]
+        self.assertFalse(result2.ok)
+        self.assertIn("network down", result2.detail)
+
+    def test_bark_partial_config_raises(self):
+        from fourksj.exceptions import ConfigError
+
+        with self.assertRaises(ConfigError):
+            NotifyConfig(bark_url="https://bark.example.com").validate()
+        with self.assertRaises(ConfigError):
+            NotifyConfig(bark_key="deviceKey123").validate()
+
     def test_ntfy_partial_config_raises(self):
         from fourksj.exceptions import ConfigError
 

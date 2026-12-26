@@ -498,6 +498,9 @@ def load_settings(env: Optional[Dict[str, str]] = None) -> V2FreeSettings:
         ntfy_url=value("V2FREE_NTFY_URL") or value("FOURKSJ_NTFY_URL"),
         ntfy_topic=value("V2FREE_NTFY_TOPIC") or value("FOURKSJ_NTFY_TOPIC"),
         ntfy_token=value("V2FREE_NTFY_TOKEN") or value("FOURKSJ_NTFY_TOKEN"),
+        bark_url=value("V2FREE_BARK_URL") or value("FOURKSJ_BARK_URL"),
+        bark_key=value("V2FREE_BARK_KEY") or value("FOURKSJ_BARK_KEY"),
+        bark_group=value("V2FREE_BARK_GROUP") or value("FOURKSJ_BARK_GROUP") or "4KSJ",
     )
     notify.validate()
     return V2FreeSettings(

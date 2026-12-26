@@ -1,5 +1,22 @@
 # 修改记录
 
+## v2.4.0（2026-12-26）
+
+新增自建 Bark 推送（Cloudflare Workers + D1），面向无 Visa/Mastercard 银行卡的 iPhone 用户：
+
+- `NotifyConfig` 新增 `bark_url`、`bark_key`（默认分组 `bark_group="4KSJ"`）；地址与设备 key 必须成对配置，部分缺失报 `ConfigError`；`enabled_services()` 增加 `bark`。
+- `Notifier` 新增 `_send_bark`：JSON `POST {bark_url}/push`，载荷 `{"device_key","title","body","group"}`，按 UTF-8 字节截断标题（300 字节）与正文（2800 字节）并追加 `…`，避免超过 APNs 4096 字节限制；判断响应 `code == 200` 为成功，失败只返回 `NotificationResult("bark", False, detail)` 不抛出。
+- 环境变量：4ksj 使用 `FOURKSJ_BARK_URL` / `FOURKSJ_BARK_KEY` / `FOURKSJ_BARK_GROUP`（也支持 `[notify]` 的 `bark_url` / `bark_key` / `bark_group`）；V2free 优先 `V2FREE_BARK_*`，未设置回退 `FOURKSJ_BARK_*`；`public_dict()` 不泄露设备 key。
+- 工作流 `signin.yml` 与 `v2free.yml` 注入 Bark Variables/Secrets（`v2free.yml` 支持 `V2FREE_*` 回退 `FOURKSJ_*`，并在凭据诊断步骤打印 Bark 是否已配置，不打印值）。
+- 新增 `deploy/bark-worker/`：原创极简 Bark 兼容服务端（MIT，`src/index.js`），使用 Cloudflare Workers + D1：
+  - 接口：`/healthz`、`/ping`、`/info`、`/register`（支持 GET/POST，`devicetoken`/`device_token`、`key`/`device_key`、`ios/watchos`）、`/register/<key>`、`/push`（JSON/表单/路径参数、`device_keys` 批量）与 `/<device_key>/<title>/<body>`；
+  - APNs：ES256 JWT（WebCrypto）+ HTTP/2 请求 `api.push.apple.com`，使用 Bark 官方公开推送密钥与主题 `me.fin.bark`（watchOS 为 `me.fin.bark.watch`）；支持 `title/subtitle/body/group/sound/id/level/url/icon/badge/delete` 等字段；410 或 `BadDeviceToken` 自动清空失效 token；
+  - D1 表 `devices(key, token, device_type, updated_at)`；`ALLOW_NEW_DEVICE` 控制是否允许新设备注册，`ALLOW_QUERY_NUMS` 控制 `/info` 是否返回设备数量；
+  - `wrangler.toml`（Worker 名 `4ksj-bark`、D1 `4ksj-bark-db` 绑定 `database`、`ALLOW_NEW_DEVICE="true"`）、`schema.sql`、`README.md` 与 `.gitignore`。
+- 已部署到 Cloudflare：Worker `https://4ksj-bark.jjgfmomo.workers.dev`，D1 `4ksj-bark-db` 已建表；线上验证 `/healthz`、`/ping`、`/info`、`/register`（模拟设备，验证后已清空）、`/push` 未知设备返回明确错误。
+- 线上实测发现 Cloudflare 会以 `error code: 1010` 拦截 `Python-urllib` 默认 UA，`_send_bark` 已显式携带 `User-Agent: 4KSJ-AutoSignin/2.4`；用模拟设备 + `Notifier` 调用 `/push` 收到 APNs 返回 `BadDeviceToken`（说明 APNs JWT 鉴权和请求链路正常，仅模拟 token 无效），Worker 随后自动清空失效 token，`/info` 设备数回到 0。
+- 测试：新增 4 项 Bark 通知测试（载荷/分组、长中文截断与 UTF-8 完整、失败不抛出、残缺配置报错）与 1 项 V2free Bark 环境变量回退/校验测试，测试总数 98 → 103，全部通过；版本升至 2.4.0；README/.env.example/config.example.toml 增补 Bark 部署、iPhone 注册、GitHub Actions 配置与安全说明（关闭新设备注册、workers.dev 国内访问备选方案）。
+
 ## v2.3.0（2026-12-26）
 
 新增自建推送服务（ntfy）支持，可替代 Server酱：

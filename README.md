@@ -1,10 +1,10 @@
-# 4KSJ AutoLogin / AutoSignin v2.3
+# 4KSJ AutoLogin / AutoSignin v2.4
 
 一个**零第三方依赖**的自动登录 / 每日签到工具集合：
 
 - **4ksj.org**（4K世界，Discuz! X3.5）：每天在**不固定的时间**执行一次登录/会话校验；保留多账号、Discuz 签到插件适配。
 - **V2free**（`https://v2free.org`，SSPanel-Uim）：每天在**不固定的时间**通过邮箱密码自动登录（或浏览器 Cookie 会话）并签到。
-- 共用能力：Server酱 / PushPlus / Webhook / **自建 ntfy** 推送通知、Docker、GitHub Actions 随机延迟调度与青龙面板部署。
+- 共用能力：Server酱 / PushPlus / Webhook / **自建 ntfy** / **自建 Bark（Cloudflare Workers，iPhone 原生推送、免绑卡）**、Docker、GitHub Actions 随机延迟调度与青龙面板部署。
 
 > **2026-12-26 实测站点说明**
 >
@@ -105,7 +105,7 @@ python3 v2free.py --version
 - **退出码**：`0` 签到成功 / 今日已签 / dry-run 跳过；`1` 登录失败、签到失败、人机验证拦截或网络错误；`2` 配置错误。
 - **请求流程**：Cookie 模式直接 `GET /user` 校验登录态（200 视为有效，302 到 `/auth/login` 报失效/不完整）；密码模式先 `GET /auth/login`，再 `POST /auth/login`（同时提交 `passwd` 与 `password` 兼容不同版本），成功后再 `GET /user` 验证，最后 `POST /user/checkin`（携带 `X-Requested-With: XMLHttpRequest`、`Origin`、`Referer` 与 Chrome UA）。
 - **响应分类**：`ret=1` → `success`；`暂时还不能签到` / `今日已签到` → `already`；登录或签到要求验证码 → `CaptchaRequired`；Cloudflare 挑战页 → `CaptchaRequired`；两步验证（`HX-Redirect: /auth/mfa` 或返回“请完成二步认证”）→ 明确报错并提示改用 Cookie 模式。**不绕过任何验证码、两步验证或 Cloudflare 验证。**
-- **通知**：复用现有 `Notifier`，支持 Server酱、PushPlus、通用 Webhook 与**自建 ntfy**；优先读取 `V2FREE_*`，未设置时回退到 `FOURKSJ_*`。标题：成功为 `V2FREE 每日签到：<接口 msg>`，已签为 `V2FREE 每日签到：今日已签`，失败为 `V2FREE 每日签到：失败`。日志、JSON 与通知均不输出密码或 Cookie。
+- **通知**：复用现有 `Notifier`，支持 Server酱、PushPlus、通用 Webhook、**自建 ntfy** 与**自建 Bark**；优先读取 `V2FREE_*`，未设置时回退到 `FOURKSJ_*`。标题：成功为 `V2FREE 每日签到：<接口 msg>`，已签为 `V2FREE 每日签到：今日已签`，失败为 `V2FREE 每日签到：失败`。日志、JSON 与通知均不输出密码或 Cookie。
 - **JSON 输出**：包含 `service: "v2free"`、`version`、`site`、`auth_mode`、`dry_run`、`started_at`、`finished_at`、`status`、`message`、`account`、`notifications[]`。
 
 V2free 环境变量一览：
@@ -125,6 +125,61 @@ V2free 环境变量一览：
 | `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL` | 回退 `FOURKSJ_*` | 通知通道 |
 | `V2FREE_NTFY_URL` / `V2FREE_NTFY_TOPIC` | 回退 `FOURKSJ_NTFY_*` | 自建 ntfy 服务根地址与主题（需同时设置） |
 | `V2FREE_NTFY_TOKEN` | 回退 `FOURKSJ_NTFY_TOKEN` | 自建 ntfy 机器人 Token（`tk_...`，仅写入权限） |
+| `V2FREE_BARK_URL` / `V2FREE_BARK_KEY` | 回退 `FOURKSJ_BARK_*` | 自建 Bark Worker 地址与设备 key（需同时设置） |
+| `V2FREE_BARK_GROUP` | 回退 `FOURKSJ_BARK_GROUP`，默认 `4KSJ` | Bark 通知分组名 |
+
+---
+
+## 自建 Bark 推送（Cloudflare Workers，iPhone 推荐、免绑卡）
+
+如果你用 iPhone 且**没有 Visa/Mastercard 银行卡**，最省事的方案是 **Cloudflare Workers + Bark**：
+
+- **Cloudflare Workers** 免费、注册不需要银行卡，自带 HTTPS，相当于你自己的 Serverless 服务端（不是传统 VPS，不能跑 Docker/ntfy，但每天 1~2 条签到推送绰绰有余）；
+- **Bark** 是 iOS 原生 APNs 推送 App（App Store 免费），比 ntfy iOS 版更即时、更省电，不需要经过 ntfy.sh 中转；
+- 设备 key 存在你自己的 Cloudflare D1 数据库里，消息正文不落库；项目已内置 `deploy/bark-worker`（原创极简 MIT 实现）和 Bark 通知通道。
+
+**本项目当前已部署的 Worker**：`https://4ksj-bark.jjgfmomo.workers.dev`（D1 数据库 `4ksj-bark-db`）。
+
+**部署步骤**（详细说明见 `deploy/bark-worker/README.md`）：
+
+```bash
+# 1) 登录 Cloudflare（浏览器点“授权”；不需要绑卡）
+npx wrangler@4 login
+
+# 2) 创建 D1 数据库并建表（换自己的子域/账号时执行）
+npx wrangler@4 d1 create 4ksj-bark-db
+npx wrangler@4 d1 execute 4ksj-bark-db --remote --file=deploy/bark-worker/schema.sql
+
+# 3) 部署 Worker（wrangler.toml 已绑定 database，并配置 ALLOW_NEW_DEVICE="true"）
+cd deploy/bark-worker && npx wrangler@4 deploy
+```
+
+**iPhone 端**：
+
+1. App Store 安装 **Bark**；
+2. 添加服务器，地址填 `https://4ksj-bark.jjgfmomo.workers.dev`（不要带 `/push`）；
+3. 复制 Bark 中生成的 **设备 key**；
+4. 打开 `https://4ksj-bark.jjgfmomo.workers.dev/info` 确认 `devices` 为 `1`。
+
+> 如果 iPhone 无法访问 `workers.dev`（国内部分网络会拦截），让手机临时走代理完成注册，或在 Cloudflare 给 Worker 绑定自定义域名。注册完成后推送走苹果 APNs，手机不再直接访问 Worker。
+
+**GitHub 配置**（4KSJ 与 V2free 共用一套；V2free 也可用 `V2FREE_BARK_*` 单独覆盖）：
+
+| 类型 | 名称 | 值 |
+| :--- | :--- | :--- |
+| Variables | `FOURKSJ_BARK_URL` | `https://4ksj-bark.jjgfmomo.workers.dev` |
+| Secrets | `FOURKSJ_BARK_KEY` | Bark App 中的设备 key |
+| Variables（可选） | `FOURKSJ_BARK_GROUP` | `4KSJ` |
+
+**手动测试推送**：
+
+```bash
+curl -X POST "https://4ksj-bark.jjgfmomo.workers.dev/push" \
+  -H "Content-Type: application/json" \
+  -d '{"device_key":"你的设备key","title":"测试推送","body":"自建 Bark 服务工作正常","group":"4KSJ"}'
+```
+
+注册完自己的设备后，把 `wrangler.toml` 的 `ALLOW_NEW_DEVICE` 改为 `"false"` 并重新 `npx wrangler@4 deploy`，即可关闭新设备注册，防止陌生人使用你的 Worker。设备 key 只放 GitHub Secrets，不写进代码或提交到仓库。
 
 ---
 
@@ -139,7 +194,7 @@ V2free 环境变量一览：
 | **Oracle Cloud Always Free**（甲骨文云永久免费） | 永久免费：ARM 2 OCPU + 12 GB 内存或 2 台 AMD 微型实例、200 GB 存储、10 TB/月出网 | 注册需 Visa/Mastercard 银行卡验证（只验证不扣费，国内部分卡可能失败）；ARM 可能遇到“out of host capacity”；闲置实例可能被回收，重要数据要备份 | 最像“自己的服务器”，适合常驻 ntfy |
 | **Google Cloud Always Free** | 每月 1 台 e2-micro（仅美国 3 个区域）+ 30 GB 标准盘 | 需要结算账号/信用卡；默认外部 IPv4 可能收费、免费出网仅 1 GB 且不含中国大陆方向，容易产生小账单 | 需仔细按免费规格配置 |
 | **Serv00 免费主机** | 免费 3 GB 空间 / 512 MB 内存 / SSH / 免费子域名，不绑卡 | 人工审核数小时到 72 小时、名额有限；共享主机无 root、90 天需登录一次，禁止代理/VPN 等用途 | 可跑轻量服务，但稳定性和权限不如 VPS |
-| **Cloudflare Workers** | 免费 Serverless，不绑卡、自带 HTTPS | 不是传统服务器，不能直接跑 Docker/ntfy | 只适合做轻量转发或自写小程序 |
+| **Cloudflare Workers + Bark** | 免费 Serverless，不绑卡、自带 HTTPS，D1 存储设备 key | 不是传统服务器，不能直接跑 Docker/ntfy | **无卡 iPhone 首选**：`deploy/bark-worker` 直接部署 Bark 服务端，原生 APNs 推送 |
 
 > 提醒：没有“又完全免费、又不用任何验证、又永久稳定”的服务器。**“购买免费服务器”本质是注册云厂商的免费套餐**，涉及银行卡/手机号/实名验证的部分必须由你本人操作；本工具不会帮你绕过风控或伪造资料。
 
@@ -281,8 +336,11 @@ python3 v2free.py [--dry-run] [--json] [--skip-notify] [--random-delay MAX_SECON
 | `ntfy_url` | `FOURKSJ_NTFY_URL` | 自建 ntfy 服务根地址（如 `https://push.example.com`），与 `ntfy_topic` 必须同时配置 |
 | `ntfy_topic` | `FOURKSJ_NTFY_TOPIC` | ntfy 主题名（如 `4ksj-push`） |
 | `ntfy_token` | `FOURKSJ_NTFY_TOKEN` | 可选：ntfy 发布 Token（`tk_...`，机器人只写权限） |
+| `bark_url` | `FOURKSJ_BARK_URL` | 自建 Bark Worker 地址（如 `https://4ksj-bark.jjgfmomo.workers.dev`），与 `bark_key` 必须同时配置 |
+| `bark_key` | `FOURKSJ_BARK_KEY` | Bark App 生成的设备 key（建议只放 Secrets） |
+| `bark_group` | `FOURKSJ_BARK_GROUP` | Bark 通知分组名，默认 `4KSJ` |
 
-通知里不会包含密码或 Cookie；登录模式单账号成功标题为“4K世界每日登录：登录成功”，失败为“4K世界每日登录：失败”。部署自建 ntfy 的方法见下文“自建推送服务”章节。
+通知里不会包含密码或 Cookie；登录模式单账号成功标题为“4K世界每日登录：登录成功”，失败为“4K世界每日登录：失败”。部署自建 Bark 的方法见“自建 Bark 推送”章节，自建 ntfy 的方法见下文“自建推送服务”章节。
 
 ### `[[accounts]]` 与多账号（仅非 Cookie 模式）
 
@@ -412,7 +470,7 @@ docker run --rm -v "$PWD/config.toml:/app/config.toml:ro" \
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests -t . -v   # 98 项测试
+python3 -m unittest discover -s tests -t . -v   # 103 项测试
 python3 scripts/check.py                        # 语法编译检查
 ```
 
@@ -424,3 +482,4 @@ python3 scripts/check.py                        # 语法编译检查
 - v2.1.0：默认目标迁移到 `www.4ksj.org`、`login` 仅登录模式、`FOURKSJ_COOKIE` 会话模式、`--random-delay` 每天不定时间、GitHub Actions 随机延迟、登录验证码 doctor 检测、70 项测试。详见 `CHANGELOG.md`。
 - v2.2.0：新增 V2free（SSPanel-Uim）每日不定时签到（邮箱密码 / 完整 Cookie）、`v2free.yml` 随机延迟工作流、共享 Cookie 工具、23 项新测试（共 93 项）。详见 `CHANGELOG.md`。
 - v2.3.0：新增自建 ntfy 推送通道（`FOURKSJ_NTFY_*` / `V2FREE_NTFY_*`）、`deploy/ntfy` 一键部署包（Docker Compose + Caddy 自动 HTTPS + 用户/Token 初始化脚本）、工作流支持 ntfy、98 项测试。详见 `CHANGELOG.md`。
+- v2.4.0：新增自建 Bark 推送通道（`FOURKSJ_BARK_*` / `V2FREE_BARK_*`）、`deploy/bark-worker`（Cloudflare Workers + D1 的极简 Bark 兼容服务端，iPhone 原生 APNs、免绑卡）、Bark 长正文按 UTF-8 截断保护、工作流注入 Bark 配置、103 项测试。详见 `CHANGELOG.md`。

@@ -50,6 +50,10 @@ checkin_path = "/qiandao.php?sign={formhash}"
 serverchan_key = ""
 pushplus_token = ""
 webhook_url = ""
+# 自建 Bark（deploy/bark-worker 部署到 Cloudflare Workers 后填写，iPhone 原生推送）
+# bark_url = "https://4ksj-bark.jjgfmomo.workers.dev"
+# bark_key = "${FOURKSJ_BARK_KEY}"
+# bark_group = "4KSJ"
 
 [[accounts]]
 name = "主账号"
@@ -85,6 +89,10 @@ class NotifyConfig:
     ntfy_url: str = ""
     ntfy_topic: str = ""
     ntfy_token: str = ""
+    # 自建 Bark 服务（Cloudflare Worker 版，iPhone 原生 APNs 推送；地址 + 设备 key 必须同时配置）
+    bark_url: str = ""
+    bark_key: str = ""
+    bark_group: str = "4KSJ"
 
     def enabled_services(self) -> List[str]:
         services = []
@@ -96,6 +104,8 @@ class NotifyConfig:
             services.append("webhook")
         if self.ntfy_url and self.ntfy_topic:
             services.append("ntfy")
+        if self.bark_url and self.bark_key:
+            services.append("bark")
         return services
 
     def validate(self) -> None:
@@ -103,6 +113,10 @@ class NotifyConfig:
             raise ConfigError("ntfy 通知需要同时配置 NTFY_URL 与 NTFY_TOPIC（Token 可选）")
         if self.ntfy_url and not self.ntfy_url.startswith(("http://", "https://")):
             raise ConfigError("NTFY_URL 必须以 http:// 或 https:// 开头")
+        if bool(self.bark_url) != bool(self.bark_key):
+            raise ConfigError("Bark 通知需要同时配置 BARK_URL 与 BARK_KEY（设备 key 在 Bark App 中获取）")
+        if self.bark_url and not self.bark_url.startswith(("http://", "https://")):
+            raise ConfigError("BARK_URL 必须以 http:// 或 https:// 开头")
 
 
 @dataclass
@@ -331,7 +345,11 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
         raise ConfigError("配置 [notify] 必须是表")
     _check_unknown(
         notify_raw,
-        {"serverchan_key", "pushplus_token", "webhook_url", "ntfy_url", "ntfy_topic", "ntfy_token"},
+        {
+            "serverchan_key", "pushplus_token", "webhook_url",
+            "ntfy_url", "ntfy_topic", "ntfy_token",
+            "bark_url", "bark_key", "bark_group",
+        },
         "notify",
     )
     settings.notify = NotifyConfig(
@@ -341,6 +359,9 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
         ntfy_url=str(notify_raw.get("ntfy_url", "") or ""),
         ntfy_topic=str(notify_raw.get("ntfy_topic", "") or ""),
         ntfy_token=str(notify_raw.get("ntfy_token", "") or ""),
+        bark_url=str(notify_raw.get("bark_url", "") or ""),
+        bark_key=str(notify_raw.get("bark_key", "") or ""),
+        bark_group=str(notify_raw.get("bark_group", "") or "4KSJ"),
     )
     for env_name, attr in (
         ("FOURKSJ_SERVERCHAN_KEY", "serverchan_key"),
@@ -349,6 +370,9 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
         ("FOURKSJ_NTFY_URL", "ntfy_url"),
         ("FOURKSJ_NTFY_TOPIC", "ntfy_topic"),
         ("FOURKSJ_NTFY_TOKEN", "ntfy_token"),
+        ("FOURKSJ_BARK_URL", "bark_url"),
+        ("FOURKSJ_BARK_KEY", "bark_key"),
+        ("FOURKSJ_BARK_GROUP", "bark_group"),
     ):
         if environment.get(env_name):
             setattr(settings.notify, attr, environment[env_name].strip())

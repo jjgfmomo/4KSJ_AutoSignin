@@ -26,6 +26,10 @@ checkin_path = "/qiandao.php?sign={formhash}"
 serverchan_key = ""
 pushplus_token = ""
 webhook_url = ""
+# 自建 Bark（deploy/bark-worker 部署到 Cloudflare Workers 后填写；设备 key 建议用环境变量 FOURKSJ_BARK_KEY）
+# bark_url = "https://4ksj-bark.jjgfmomo.workers.dev"
+# bark_key = "${FOURKSJ_BARK_KEY}"
+# bark_group = "4KSJ"
 
 # 注意：设置 FOURKSJ_COOKIE 后，[[accounts]] 会被忽略，只运行一个 Cookie 会话。
 # 如果没有 Cookie 且使用可无验证码登录的 Discuz 站点，再配置下面的账号：
