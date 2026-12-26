@@ -1,5 +1,19 @@
 # 修改记录
 
+## v2.2.0（2026-12-26）
+
+新增 V2free（`https://v2free.org`，SSPanel-Uim）每日不定时签到：
+
+- 新增 `fourksj/v2free.py` 与顶层入口 `v2free.py`（`python3 v2free.py [--dry-run] [--json] [--skip-notify] [--random-delay MAX_SECONDS] [-v] [--log-file PATH]`），同时支持 `python3 -m fourksj.v2free` 与 `run` 子命令写法。
+- 两种认证方式：`V2FREE_EMAIL` + `V2FREE_PASSWORD`（推荐 GitHub Actions，每次用 runner 新 IP 登录获取 Cookie；`POST /auth/login` 同时提交 `passwd` 与 `password` 兼容 SSPanel 新旧版本）或 `V2FREE_COOKIE`（浏览器完整 Cookie，优先于账号密码；需包含 `uid`、`email`、`key`、`ip`、`expire_in`）。登录前后用 `GET /user` 校验登录态，避免把 302 `/auth/login` 误判成功。
+- 新增 `POST /user/checkin` 签到：携带 `X-Requested-With: XMLHttpRequest`、`Origin`、`Referer` 与 Chrome 159 UA；解析 JSON 为 `success`（`ret=1`，标题带接口 msg 如“获得了 xxxMB 流量”）、`already`（暂时还不能签到 / 今日已签到）、`failed`；验证码、Cloudflare 挑战页单独识别并报 `CaptchaRequired`，两步验证（`HX-Redirect: /auth/mfa` / “请完成二步认证”）明确报错并提示改用 Cookie 模式；不绕过任何验证码或 Cloudflare 验证。
+- 通知复用 `Notifier`：优先读取 `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL`，未设置回退 `FOURKSJ_*`；日志、JSON、通知均不输出密码或 Cookie。
+- 新增共享工具 `fourksj/cookie_util.py`（Cookie 请求头规范化与加载进 CookieJar，兼容 `Cookie:` 前缀），`fourksj/client.py` 改为复用；保持 4ksj 原有行为不变。
+- 新增 `.github/workflows/v2free.yml`：每天 `00:47 UTC`（北京 `08:47`）触发后 `--random-delay 14400` 随机等待 0–4 小时（约北京 08:47–12:47），job 超时 360 分钟；支持 `workflow_dispatch` 的 `dry_run` 与 `delay_max_seconds`，Secrets 支持 `V2FREE_COOKIE` / `V2FREE_EMAIL` / `V2FREE_PASSWORD` / `V2FREE_CODE` 与通知变量。
+- 新增 `tests/test_v2free.py` 23 项测试：本地 Mock SSPanel 端到端覆盖密码登录+签到、重复签到、Cookie 有效/不完整/失效、明文密码错误、两步验证、登录与签到验证码、Cloudflare 挑战、会话失效 302、通知脱敏、dry-run 不发请求、随机延迟（dry-run 不等待）、CLI JSON/文本/退出码 0/1/2 与 Cookie 模式。测试总数 70 → 93，全部通过；`python3 scripts/check.py` 通过。
+- 真实接口调研结论（2026-12-26）：v2free.org 登录页可访问（SSPanel-Uim material 主题），未登录请求 `/user` 与 `/user/checkin` 均 302 跳转 `/auth/login`；用户提供的浏览器请求 Cookie 缺少 `uid/email/key`，无法作为登录态使用，因此真实签到需用户配置邮箱密码或完整 Cookie 后验收。
+- `pyproject.toml` 增加 `v2free` 命令入口，版本升至 `2.2.0`；README / `.env.example` 增补 V2free 使用、Actions、青龙与 Docker 说明。
+
 ## v2.1.0（2026-12-26）
 
 适配 `https://www.4ksj.org/` 每日不定时间登录：

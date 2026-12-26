@@ -1,0 +1,64 @@
+name: V2FREE 每日随机时间签到
+
+on:
+  schedule:
+    # 每天 00:47 UTC（北京时间 08:47）触发，随后在 0~240 分钟内随机延迟执行
+    # 因此每天实际签到时间不固定（约北京时间 08:47–12:47）；GitHub 定时任务也可能有几分钟延迟
+    - cron: "47 0 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅校验配置，不登录、不签到、不推送"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+      delay_max_seconds:
+        description: "手动运行时随机延迟上限（秒），0 表示立即执行"
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2free-daily-checkin
+  cancel-in-progress: false
+
+jobs:
+  daily-checkin:
+    runs-on: ubuntu-latest
+    # 需要容纳最长 4 小时的随机等待；GitHub Actions 单个 job 上限为 6 小时
+    timeout-minutes: 360
+    env:
+      # 推荐方式：V2FREE_EMAIL + V2FREE_PASSWORD（每次由 runner 登录获取新 Cookie，适合 GitHub 的新 IP）
+      # 备选方式：V2FREE_COOKIE（浏览器复制完整 Cookie，含 uid/email/key/ip/expire_in；可能绑定 IP 且会过期）
+      # 若同时配置，V2FREE_COOKIE 优先；都未配置时脚本以退出码 2 报告配置错误
+      V2FREE_COOKIE: ${{ secrets.V2FREE_COOKIE }}
+      V2FREE_EMAIL: ${{ secrets.V2FREE_EMAIL }}
+      V2FREE_PASSWORD: ${{ secrets.V2FREE_PASSWORD }}
+      V2FREE_CODE: ${{ secrets.V2FREE_CODE }}
+      V2FREE_BASE_URL: ${{ vars.V2FREE_BASE_URL || 'https://v2free.org' }}
+      V2FREE_SERVERCHAN_KEY: ${{ secrets.V2FREE_SERVERCHAN_KEY }}
+      V2FREE_PUSHPLUS_TOKEN: ${{ secrets.V2FREE_PUSHPLUS_TOKEN }}
+      V2FREE_WEBHOOK_URL: ${{ secrets.V2FREE_WEBHOOK_URL }}
+      # 可选：与 4KSJ 工作流共用通知通道（V2FREE_ 前缀未设置时回退）
+      FOURKSJ_SERVERCHAN_KEY: ${{ secrets.FOURKSJ_SERVERCHAN_KEY }}
+      FOURKSJ_PUSHPLUS_TOKEN: ${{ secrets.FOURKSJ_PUSHPLUS_TOKEN }}
+      FOURKSJ_WEBHOOK_URL: ${{ secrets.FOURKSJ_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 执行每日签到
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
+          DELAY_MAX: ${{ github.event_name == 'schedule' && '14400' || inputs.delay_max_seconds }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 v2free.py --dry-run --json
+          else
+            python3 v2free.py --random-delay "${DELAY_MAX:-0}" --json
+          fi

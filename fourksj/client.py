@@ -7,14 +7,14 @@ import ssl
 import time
 import urllib.request
 from dataclasses import dataclass
-from http.cookiejar import Cookie, CookieJar
-from http.cookies import SimpleCookie
+from http.cookiejar import CookieJar
 from typing import Any, Dict, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urljoin, urlparse
+from urllib.parse import quote, urlencode, urljoin
 from urllib.request import HTTPSHandler, HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 from .config import Settings
+from .cookie_util import load_cookie_header
 from .discuz import (
     classify_checkin_response,
     classify_login_response,
@@ -72,35 +72,8 @@ class DiscuzClient:
 
     def _load_cookie_header(self, cookie_header: str) -> None:
         """把浏览器复制的 Cookie 请求头加载进独立 CookieJar（不在日志中输出）。"""
-        jar: SimpleCookie = SimpleCookie()
-        jar.load(cookie_header)
-        parsed = urlparse(self._base_url())
-        host = parsed.hostname or ""
-        if not host:
-            raise SiteChangedError("base_url 缺少有效主机名，无法加载 Cookie")
-        secure = parsed.scheme == "https"
-        for name, morsel in jar.items():
-            cookie = Cookie(
-                version=0,
-                name=name,
-                value=morsel.value,
-                port=None,
-                port_specified=False,
-                domain=host,
-                domain_specified=False,
-                domain_initial_dot=False,
-                path="/",
-                path_specified=True,
-                secure=secure,
-                expires=None,
-                discard=True,
-                comment=None,
-                comment_url=None,
-                rest={},
-                rfc2109=False,
-            )
-            self.cookies.set_cookie(cookie)
-        logger.debug("已加载 %s 个 Cookie（Cookie 会话模式）", len(jar))
+        count = load_cookie_header(cookie_header, self.cookies, self._base_url())
+        logger.debug("已加载 %s 个 Cookie（Cookie 会话模式）", count)
 
     def _ssl_context(self) -> ssl.SSLContext:
         context = ssl.create_default_context()

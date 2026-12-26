@@ -1,6 +1,10 @@
-# 4KSJ AutoLogin / AutoSignin v2.1
+# 4KSJ AutoLogin / AutoSignin v2.2
 
-一个**零第三方依赖**的 Discuz 每日自动登录 / 签到工具，当前默认目标为 **https://www.4ksj.org/**（4K世界，Discuz! X3.5）：每天在**不固定的时间**执行一次登录/会话校验；同时保留多账号、Discuz 签到插件适配、通知、Docker、GitHub Actions 与青龙面板支持。
+一个**零第三方依赖**的自动登录 / 每日签到工具集合：
+
+- **4ksj.org**（4K世界，Discuz! X3.5）：每天在**不固定的时间**执行一次登录/会话校验；保留多账号、Discuz 签到插件适配。
+- **V2free**（`https://v2free.org`，SSPanel-Uim）：每天在**不固定的时间**通过邮箱密码自动登录（或浏览器 Cookie 会话）并签到。
+- 共用能力：Server酱 / PushPlus / Webhook 通知、Docker、GitHub Actions 随机延迟调度与青龙面板部署。
 
 > **2026-12-26 实测站点说明**
 >
@@ -61,6 +65,67 @@ python3 4ksj.py run --mode checkin  # 登录并调用签到插件（需要目标
 
 ---
 
+## V2free 每日不定时签到（SSPanel-Uim）
+
+V2free 使用 SSPanel-Uim 面板：登录态 Cookie 为 `uid`、`email`、`key`、`ip`、`expire_in`，签到接口为 `POST https://v2free.org/user/checkin`（返回 JSON，例如 `{"ret":1,"msg":"获得了 xxxMB 流量"}`）。支持两种认证方式：
+
+| 方式 | 环境变量 | 适用场景 | 注意 |
+| :--- | :--- | :--- | :--- |
+| 邮箱密码（推荐） | `V2FREE_EMAIL` + `V2FREE_PASSWORD` | GitHub Actions 每天从新 IP 运行 | 每次用 runner 的 IP 重新登录获取 Cookie；账号开启两步验证时会被拒绝，请改用 Cookie 模式；可能遇 Cloudflare 人机验证 |
+| 浏览器 Cookie | `V2FREE_COOKIE` | 本机 / 固定出口 IP / 青龙面板 | 必须是**完整** Cookie（含 `uid`、`email`、`key`、`ip`、`expire_in`，必要时带 `cf_clearance`）；缺少 `uid/email/key` 会明确提示；Cookie 可能绑定 IP/UA 且会过期 |
+
+> **2026-12-26 实测说明**：只提供 `ip`、`expire_in` 等非登录 Cookie 时，`GET /user` 与 `POST /user/checkin` 都会 302 跳转 `/auth/login`，即未登录。另外，Chrome 未勾选“记住我”时登录 Cookie 约 1 小时过期；在 GitHub Actions 上建议使用邮箱密码模式（每次新登录）。
+
+```bash
+# 1) 配置凭据（任选一种；同时设置时 V2FREE_COOKIE 优先）
+export V2FREE_EMAIL='你的v2free登录邮箱'
+export V2FREE_PASSWORD='你的v2free登录密码'
+# 或：export V2FREE_COOKIE='uid=...; email=...; key=...; ip=...; expire_in=...'
+
+# 2) 演练：只校验配置，不联网、不等待
+python3 v2free.py --dry-run
+
+# 3) 立即登录并签到
+python3 v2free.py
+
+# 4) 随机等待 0~14400 秒后签到，输出 JSON（日志走 stderr）
+python3 v2free.py --random-delay 14400 --json
+
+# 5) 可选参数
+python3 v2free.py --skip-notify --log-file v2free.log
+```
+
+**命令说明**（`python3 v2free.py` 等价于 `python3 -m fourksj.v2free` / `python3 v2free.py run`）：
+
+```text
+python3 v2free.py [--dry-run] [--json] [--skip-notify] [--random-delay MAX_SECONDS] [-v] [--log-file PATH]
+python3 v2free.py --version
+```
+
+- **退出码**：`0` 签到成功 / 今日已签 / dry-run 跳过；`1` 登录失败、签到失败、人机验证拦截或网络错误；`2` 配置错误。
+- **请求流程**：Cookie 模式直接 `GET /user` 校验登录态（200 视为有效，302 到 `/auth/login` 报失效/不完整）；密码模式先 `GET /auth/login`，再 `POST /auth/login`（同时提交 `passwd` 与 `password` 兼容不同版本），成功后再 `GET /user` 验证，最后 `POST /user/checkin`（携带 `X-Requested-With: XMLHttpRequest`、`Origin`、`Referer` 与 Chrome UA）。
+- **响应分类**：`ret=1` → `success`；`暂时还不能签到` / `今日已签到` → `already`；登录或签到要求验证码 → `CaptchaRequired`；Cloudflare 挑战页 → `CaptchaRequired`；两步验证（`HX-Redirect: /auth/mfa` 或返回“请完成二步认证”）→ 明确报错并提示改用 Cookie 模式。**不绕过任何验证码、两步验证或 Cloudflare 验证。**
+- **通知**：复用现有 `Notifier`，优先读取 `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL`，未设置时回退到 `FOURKSJ_*`。标题：成功为 `V2FREE 每日签到：<接口 msg>`，已签为 `V2FREE 每日签到：今日已签`，失败为 `V2FREE 每日签到：失败`。日志、JSON 与通知均不输出密码或 Cookie。
+- **JSON 输出**：包含 `service: "v2free"`、`version`、`site`、`auth_mode`、`dry_run`、`started_at`、`finished_at`、`status`、`message`、`account`、`notifications[]`。
+
+V2free 环境变量一览：
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `V2FREE_EMAIL` / `V2FREE_PASSWORD` | 空 | 邮箱密码登录（两项必须同时设置） |
+| `V2FREE_CODE` | 空 | 可选：两步验证码（一般无需填写） |
+| `V2FREE_COOKIE` | 空 | 浏览器完整 Cookie；设置后优先于账号密码 |
+| `V2FREE_BASE_URL` | `https://v2free.org` | 站点地址 |
+| `V2FREE_TIMEOUT` | `20` | 单次请求超时（秒） |
+| `V2FREE_RETRIES` | `2` | 网络错误 / 408 / 425 / 429 / 5xx 重试次数（0~10） |
+| `V2FREE_BACKOFF` | `1.5` | 重试退避基数（秒） |
+| `V2FREE_PROXY` | 空 | HTTP/HTTPS 代理 |
+| `V2FREE_VERIFY_TLS` | `true` | 是否校验证书 |
+| `V2FREE_USER_AGENT` | Chrome 159 UA | 需与浏览器 Cookie/登录环境的 UA 一致，避免绑定失效 |
+| `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL` | 回退 `FOURKSJ_*` | 通知通道 |
+
+---
+
 ## 命令说明
 
 ```text
@@ -69,6 +134,8 @@ python3 4ksj.py [run] [--config PATH] [--mode login|checkin] [--random-delay MAX
 python3 4ksj.py doctor [--config PATH] [--url URL] [-v]
 python3 4ksj.py init-config [--output config.toml] [--force]
 python3 4ksj.py --version
+
+python3 v2free.py [--dry-run] [--json] [--skip-notify] [--random-delay MAX_SECONDS] [-v] [--log-file PATH]
 ```
 
 - 默认子命令 `run`；默认模式 `login`（仅登录/会话校验），`--mode checkin` 才调用 Discuz 签到插件。
@@ -90,7 +157,7 @@ python3 4ksj.py --version
 
 ```json
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "site": "https://www.4ksj.org",
   "mode": "login",
   "dry_run": false,
@@ -181,7 +248,26 @@ enabled = true
 
 > Cookie 会过期（通常约 30 天，取决于 Discuz 自动登录设置）；若 Actions 失败提示“Cookie 已失效”，重新在浏览器登录并更新 Secret `FOURKSJ_COOKIE` 即可。
 
-CI 工作流 `.github/workflows/ci.yml` 在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 **70 项测试**。
+CI 工作流 `.github/workflows/ci.yml` 在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 **93 项测试**（含 4ksj.org 与 v2free 两套 Mock 端到端测试）。
+
+---
+
+## V2free GitHub Actions 每天不定时间签到
+
+仓库 `.github/workflows/v2free.yml` 已配置：
+
+- 每天 `00:47 UTC`（北京时间 `08:47`）触发，随后通过 `--random-delay 14400` 随机等待 **0–4 小时**再执行，因此每天实际签到时间不固定（约北京时间 **08:47–12:47**；GitHub 调度本身可能延迟几分钟）。job 超时 360 分钟。
+- 支持 Actions 页面 **Run workflow** 手动触发：`dry_run=true` 只校验配置；`delay_max_seconds` 默认 `0` 立即执行。
+
+**配置步骤**
+
+1. 打开仓库 **Settings → Secrets and variables → Actions → Secrets**：
+   - 推荐新建 `V2FREE_EMAIL` 与 `V2FREE_PASSWORD`（Actions runner 每次从新 IP 登录获取新 Cookie）。
+   - 或新建 `V2FREE_COOKIE`（浏览器完整 Cookie；可能绑定本机 IP 且过期较快，不适合 GitHub 机房 IP 时不要用）。
+   - 可选：`V2FREE_CODE`、`V2FREE_SERVERCHAN_KEY`、`V2FREE_PUSHPLUS_TOKEN`、`V2FREE_WEBHOOK_URL`（未设置时回退共用 `FOURKSJ_*` Secrets）。
+2. **Variables** 可选：`V2FREE_BASE_URL`（默认 `https://v2free.org`）。
+3. 打开 **Actions → V2FREE 每日随机时间签到 → Run workflow**：先 `dry_run=true` 验证配置，再 `delay_max_seconds=0` 立即运行一次验证真实签到。
+4. 若提示 Cloudflare 人机验证拦截：这是 v2free 对 GitHub 机房 IP 的风控，本工具不会绕过；可在本机或青龙面板使用浏览器登录后的完整 Cookie（固定出口 IP）运行 `python3 v2free.py`。
 
 ---
 
@@ -197,27 +283,32 @@ cd /ql/data/scripts/4KSJ_AutoSignin && python3 4ksj.py run --random-delay 21600 
 ```
 
 5. 先在青龙终端执行 `python3 4ksj.py doctor` 与 `python3 4ksj.py run --dry-run` 验证。
+6. V2free 签到同样可放青龙：设置 `V2FREE_EMAIL`/`V2FREE_PASSWORD`（或 `V2FREE_COOKIE`），定时任务示例：
+
+```bash
+cd /ql/data/scripts/4KSJ_AutoSignin && python3 v2free.py --random-delay 21600 --json --log-file /ql/data/logs/v2free.log
+```
 
 ---
 
 ## Docker
 
 ```bash
-docker build -t 4ksj-autologin:2.1 .
+docker build -t 4ksj-autologin:2.2 .
 docker run --rm \
   -e FOURKSJ_COOKIE='fRU4_2132_saltkey=...; fRU4_2132_auth=...' \
   -e FOURKSJ_SERVERCHAN_KEY='SCT...' \
-  4ksj-autologin:2.1 run --json
+  4ksj-autologin:2.2 run --json
 ```
 
 挂载配置与随机延迟示例：
 
 ```bash
 docker run --rm -v "$PWD/config.toml:/app/config.toml:ro" \
-  -e FOURKSJ_COOKIE 4ksj-autologin:2.1 run --random-delay 14400
+  -e FOURKSJ_COOKIE 4ksj-autologin:2.2 run --random-delay 14400
 ```
 
-镜像内 `TZ=Asia/Shanghai`，入口 `python3 4ksj.py`，默认 `run`。
+镜像内 `TZ=Asia/Shanghai`，入口 `python3 4ksj.py`，默认 `run`；V2free 可用 `docker run ... 4ksj-autologin:2.2 python3 v2free.py --skip-notify`。
 
 ---
 
@@ -239,18 +330,26 @@ docker run --rm -v "$PWD/config.toml:/app/config.toml:ro" \
 
 适配其它 Discuz 站点时，在 `[site]` 调整 `base_url`、`mode`、`checkin_page_path`、`checkin_path` 即可；若登录页/签到页结构变化，先用 `doctor` 和 `-v` 日志定位。**本项目不支持绕过验证码、滑块、人机验证或付费墙。**
 
+**V2free 签到流程（SSPanel-Uim）**
+
+1. 密码模式：`GET /auth/login` 确认登录页可访问 → `POST /auth/login` 提交 `agree/email/passwd/password/code/remember_me` → 检查 JSON `ret`、两步验证 `HX-Redirect: /auth/mfa`、验证码提示或 Cloudflare 挑战。
+2. Cookie 模式：把 `V2FREE_COOKIE` 加载进独立 CookieJar（共享 `fourksj.cookie_util`，兼容带 `Cookie:` 前缀的整串）。
+3. `GET /user`：200 → 登录态有效；302 到 `/auth/login` → 报 Cookie 失效/不完整（并列出缺少的 `uid/email/key`）。
+4. `POST /user/checkin`（空 body，带 `X-Requested-With`、`Origin`、`Referer`）→ 解析 JSON：成功 / 已签 / 失败，验证码或 Cloudflare 挑战单独报错。
+
 ---
 
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests -t . -v   # 70 项测试
+python3 -m unittest discover -s tests -t . -v   # 93 项测试
 python3 scripts/check.py                        # 语法编译检查
 ```
 
-测试覆盖：解析器（登录 token / formhash / UID / K币 / 验证码 / 停放页）、配置（TOML/环境变量/占位符/多账号/Cookie 模式/脱敏）、通知、编排（登录模式/签到模式/失败隔离/不退出 Cookie 会话/推送汇总）、本地 Mock Discuz 端到端（密码登录、签到、Cookie 会话、验证码拦截、doctor 验证码检测）与 CLI（JSON、随机延迟、模式覆盖、退出码）。
+测试覆盖：解析器（登录 token / formhash / UID / K币 / 验证码 / 停放页）、配置（TOML/环境变量/占位符/多账号/Cookie 模式/脱敏）、通知、编排（登录模式/签到模式/失败隔离/不退出 Cookie 会话/推送汇总）、本地 Mock Discuz 端到端（密码登录、签到、Cookie 会话、验证码拦截、doctor 验证码检测）与 CLI（JSON、随机延迟、模式覆盖、退出码）；V2free 另有 23 项测试（邮箱密码登录+签到、重复签到、Cookie 有效/不完整/失效、两步验证、登录/签到验证码、Cloudflare 挑战、会话失效重定向、runner 通知脱敏、dry-run、CLI 参数与退出码）。
 
 ## 历史版本
 
 - v2.0.0：零依赖重写、Discuz 自动签到、多账号、通知、GitHub Actions、54 项测试。
 - v2.1.0：默认目标迁移到 `www.4ksj.org`、`login` 仅登录模式、`FOURKSJ_COOKIE` 会话模式、`--random-delay` 每天不定时间、GitHub Actions 随机延迟、登录验证码 doctor 检测、70 项测试。详见 `CHANGELOG.md`。
+- v2.2.0：新增 V2free（SSPanel-Uim）每日不定时签到（邮箱密码 / 完整 Cookie）、`v2free.yml` 随机延迟工作流、共享 Cookie 工具、23 项新测试（共 93 项）。详见 `CHANGELOG.md`。
