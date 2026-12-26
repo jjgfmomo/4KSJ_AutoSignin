@@ -18,6 +18,15 @@
 - 真实设备验证：iPhone Bark App 注册成功（`/info` 显示 `devices=1`，设备 key 仅存入 GitHub Secret，不写入仓库）；GitHub Actions 已配置 `FOURKSJ_BARK_URL` Variable 与 `FOURKSJ_BARK_KEY` Secret；用 `Notifier` 发送真实推送返回 `bark True success`；随后将 `wrangler.toml` 的 `ALLOW_NEW_DEVICE` 改为 `"false"` 并重新部署，新设备注册返回 403，已有设备 key 校验仍返回 200。
 - 测试：新增 4 项 Bark 通知测试（载荷/分组、长中文截断与 UTF-8 完整、失败不抛出、残缺配置报错）与 1 项 V2free Bark 环境变量回退/校验测试，测试总数 98 → 103，全部通过；版本升至 2.4.0；README/.env.example/config.example.toml 增补 Bark 部署、iPhone 注册、GitHub Actions 配置与安全说明（关闭新设备注册、workers.dev 国内访问备选方案）。
 
+### 部署与验收补充（2026-12-26 15:53–16:06 UTC+8）
+
+- 15:53：提交 `adf93b8` 关闭 Bark 新设备注册（`ALLOW_NEW_DEVICE="false"`）并重新部署线上 Worker。
+- 15:56：V2free 每日签到手动运行成功，日志显示今日已签到，Bark 推送成功。
+- 16:02：4KSJ 每日登录手动运行成功（Cookie 会话模式），日志显示 `[Cookie 会话] 登录成功：Cookie 登录有效（每日登录，不签到）` 与 `通知推送成功（bark）`。
+- 16:04：iPhone Bark「历史消息」确认收到自建推送测试、V2FREE 签到、4K世界每日登录三条通知。
+- 配置补充：GitHub Actions 已配置 Variable `FOURKSJ_BARK_URL` 与 Secrets `FOURKSJ_BARK_KEY`、`FOURKSJ_COOKIE`（值均不写入仓库）。
+- 新增带时间线的完整说明文档：[`docs/2026-12-26-update-notes.md`](docs/2026-12-26-update-notes.md)。
+
 ## v2.3.0（2026-12-26）
 
 新增自建推送服务（ntfy）支持，可替代 Server酱：

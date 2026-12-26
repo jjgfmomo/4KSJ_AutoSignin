@@ -150,7 +150,8 @@ npx wrangler@4 login
 npx wrangler@4 d1 create 4ksj-bark-db
 npx wrangler@4 d1 execute 4ksj-bark-db --remote --file=deploy/bark-worker/schema.sql
 
-# 3) 部署 Worker（wrangler.toml 已绑定 database，并配置 ALLOW_NEW_DEVICE="true"）
+# 3) 部署 Worker（wrangler.toml 已绑定 database；当前线上已关闭新设备注册 ALLOW_NEW_DEVICE="false"）
+#    首次部署或换手机时，请按 deploy/bark-worker/README.md 临时改为 "true" 完成注册后再改回 "false"
 cd deploy/bark-worker && npx wrangler@4 deploy
 ```
 
@@ -483,3 +484,4 @@ python3 scripts/check.py                        # 语法编译检查
 - v2.2.0：新增 V2free（SSPanel-Uim）每日不定时签到（邮箱密码 / 完整 Cookie）、`v2free.yml` 随机延迟工作流、共享 Cookie 工具、23 项新测试（共 93 项）。详见 `CHANGELOG.md`。
 - v2.3.0：新增自建 ntfy 推送通道（`FOURKSJ_NTFY_*` / `V2FREE_NTFY_*`）、`deploy/ntfy` 一键部署包（Docker Compose + Caddy 自动 HTTPS + 用户/Token 初始化脚本）、工作流支持 ntfy、98 项测试。详见 `CHANGELOG.md`。
 - v2.4.0：新增自建 Bark 推送通道（`FOURKSJ_BARK_*` / `V2FREE_BARK_*`）、`deploy/bark-worker`（Cloudflare Workers + D1 的极简 Bark 兼容服务端，iPhone 原生 APNs、免绑卡）、Bark 长正文按 UTF-8 截断保护、工作流注入 Bark 配置、103 项测试。详见 `CHANGELOG.md`。
+- 2026-12-26 部署与验证记录（含带时间线的完整更新说明）：详见 [`docs/2026-12-26-update-notes.md`](docs/2026-12-26-update-notes.md)。
