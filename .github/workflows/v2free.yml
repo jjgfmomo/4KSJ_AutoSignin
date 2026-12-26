@@ -52,6 +52,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 检查凭据配置
+        env:
+          CHECK_EMAIL: ${{ secrets.V2FREE_EMAIL }}
+          CHECK_PASSWORD: ${{ secrets.V2FREE_PASSWORD }}
+          CHECK_COOKIE: ${{ secrets.V2FREE_COOKIE }}
+        run: |
+          python3 - <<'PY'
+          import os
+          email = os.environ.get("CHECK_EMAIL", "").strip()
+          password = os.environ.get("CHECK_PASSWORD", "")
+          cookie = os.environ.get("CHECK_COOKIE", "").strip()
+          print(f"V2FREE_EMAIL 已配置：{'是' if email else '否'}")
+          print(f"V2FREE_PASSWORD 已配置：{'是' if password else '否'}")
+          print(f"V2FREE_COOKIE 已配置：{'是' if cookie else '否'}")
+          if cookie:
+              print("使用 Cookie 会话模式（V2FREE_COOKIE 优先）")
+          elif email and password:
+              print("使用邮箱密码登录模式")
+          elif email or password:
+              raise SystemExit("配置不完整：V2FREE_EMAIL 与 V2FREE_PASSWORD 必须同时配置（或配置 V2FREE_COOKIE）。")
+          else:
+              raise SystemExit(
+                  "未读取到 V2FREE_EMAIL / V2FREE_PASSWORD / V2FREE_COOKIE。\n"
+                  "请确认它们添加在仓库 Settings → Secrets and variables → Actions → Secrets 页签（Repository secrets），"
+                  "而不是 Variables、Codespaces、Dependabot 或 Environment secrets；然后重新运行工作流。"
+              )
+          PY
       - name: 执行每日签到
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
