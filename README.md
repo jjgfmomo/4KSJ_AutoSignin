@@ -190,7 +190,7 @@ export FOURKSJ_ACCOUNT_NAME_2="备用账号"
 
 > 由于 `www.4ksj.com` 已停放且新站 `4kzn.com` 无签到入口，**在找到可用的 Discuz 站点并把 `FOURKSJ_BASE_URL` 指向它之前，Action 会按预期报失败**。
 
-CI 工作流 `.github/workflows/ci.yml` 会在 push/PR 时用 Python 3.9 / 3.12 / 3.14 运行编译检查与 54 项测试。
+CI 工作流 `.github/workflows/ci.yml` 会在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 54 项测试。
 
 ---
 
