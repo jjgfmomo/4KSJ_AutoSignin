@@ -1,4 +1,4 @@
-"""签到编排：多账号、失败隔离、结果汇总与推送。"""
+"""登录/签到编排：多账号、失败隔离、结果汇总与推送。"""
 
 import logging
 import time
@@ -20,6 +20,7 @@ from .notifier import Notifier
 
 logger = logging.getLogger("fourksj.runner")
 
+LOGGED_IN = "logged_in"
 SUCCESS = "success"
 ALREADY = "already"
 FAILED = "failed"
@@ -44,7 +45,12 @@ class Runner:
         self.sleep_fn = sleep_fn
 
     def run(self, dry_run: bool = False, skip_notify: bool = False) -> RunReport:
-        report = RunReport(site=self.settings.base_url, dry_run=dry_run, started_at=_now_iso())
+        report = RunReport(
+            site=self.settings.base_url,
+            mode=self.settings.mode,
+            dry_run=dry_run,
+            started_at=_now_iso(),
+        )
         enabled_accounts = [account for account in self.settings.accounts if account.enabled]
 
         if dry_run:
@@ -58,7 +64,7 @@ class Runner:
                     )
                 )
             report.finished_at = _now_iso()
-            logger.info("dry-run 完成：配置校验通过，共 %s 个启用账号", len(enabled_accounts))
+            logger.info("dry-run 完成：配置校验通过，模式=%s，共 %s 个启用账号", self.settings.mode, len(enabled_accounts))
             return report
 
         for index, account in enumerate(enabled_accounts):
@@ -90,6 +96,13 @@ class Runner:
         try:
             login = client.login(account.username, account.password)
             logged_in = True
+            if self.settings.mode != "checkin":
+                return CheckinOutcome(
+                    account=label,
+                    username_masked=masked,
+                    status=LOGGED_IN,
+                    message=f"{login.message}（每日登录，不签到）",
+                )
             coins_before = client.get_coins(login.space_url)
             status, message = client.checkin()
             coins_after = client.get_coins(login.space_url)
@@ -111,7 +124,8 @@ class Runner:
                 delta=delta,
             )
         except CaptchaRequired as exc:
-            return CheckinOutcome(label, masked, FAILED, f"需要人机验证：{exc}")
+            hint = "；4ksj.org 登录带图片验证码，可改用 FOURKSJ_COOKIE 会话模式" if self.settings.mode != "checkin" else ""
+            return CheckinOutcome(label, masked, FAILED, f"需要人机验证：{exc}{hint}")
         except LoginError as exc:
             return CheckinOutcome(label, masked, FAILED, f"登录失败：{exc}")
         except CheckinError as exc:
@@ -126,7 +140,8 @@ class Runner:
             logger.exception("账号 %s 运行时出现未预期异常", label)
             return CheckinOutcome(label, masked, FAILED, f"未预期异常：{type(exc).__name__}: {exc}")
         finally:
-            if logged_in:
+            # Cookie 会话模式不能退出登录，否则会销毁用户浏览器里的登录态
+            if logged_in and not getattr(client, "using_cookie", False):
                 try:
                     client.logout()
                 except Exception:  # noqa: BLE001 - 退出失败不影响结果
@@ -136,29 +151,39 @@ class Runner:
     def build_message(report: RunReport) -> tuple:
         """生成推送标题与正文。"""
         totals = report.totals()
-        success = totals["success"]
-        already = totals["already"]
         failed = totals["failed"]
         total_delta = totals["delta"]
 
-        if len(report.accounts) == 1:
-            item = report.accounts[0]
-            if item.status == SUCCESS:
-                if item.delta is not None and item.delta > 0:
-                    title = f"4K世界签到：获得 {item.delta} 个K币"
-                else:
-                    title = "4K世界签到：签到成功"
-            elif item.status == ALREADY:
-                title = "4K世界签到：今日已签"
+        if report.mode == "login":
+            logged_in = totals["logged_in"]
+            if len(report.accounts) == 1:
+                item = report.accounts[0]
+                title = "4K世界每日登录：登录成功" if item.status == LOGGED_IN else "4K世界每日登录：失败"
+            elif failed == 0:
+                title = f"4K世界每日登录：{logged_in} 个账号完成"
             else:
-                title = "4K世界签到：失败"
-        elif failed == 0:
-            if total_delta > 0:
-                title = f"4K世界签到：{success + already} 个账号完成，共获得 {total_delta} 个K币"
-            else:
-                title = f"4K世界签到：{success + already} 个账号完成"
+                title = f"4K世界每日登录：成功 {logged_in} / 失败 {failed}"
         else:
-            title = f"4K世界签到：成功 {success} / 已签 {already} / 失败 {failed}"
+            success = totals["success"]
+            already = totals["already"]
+            if len(report.accounts) == 1:
+                item = report.accounts[0]
+                if item.status == SUCCESS:
+                    if item.delta is not None and item.delta > 0:
+                        title = f"4K世界签到：获得 {item.delta} 个K币"
+                    else:
+                        title = "4K世界签到：签到成功"
+                elif item.status == ALREADY:
+                    title = "4K世界签到：今日已签"
+                else:
+                    title = "4K世界签到：失败"
+            elif failed == 0:
+                if total_delta > 0:
+                    title = f"4K世界签到：{success + already} 个账号完成，共获得 {total_delta} 个K币"
+                else:
+                    title = f"4K世界签到：{success + already} 个账号完成"
+            else:
+                title = f"4K世界签到：成功 {success} / 已签 {already} / 失败 {failed}"
 
         lines: List[str] = []
         for item in report.accounts:

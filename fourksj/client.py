@@ -7,10 +7,11 @@ import ssl
 import time
 import urllib.request
 from dataclasses import dataclass
-from http.cookiejar import CookieJar
+from http.cookiejar import Cookie, CookieJar
+from http.cookies import SimpleCookie
 from typing import Any, Dict, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urljoin
+from urllib.parse import quote, urlencode, urljoin, urlparse
 from urllib.request import HTTPSHandler, HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 from .config import Settings
@@ -65,6 +66,41 @@ class DiscuzClient:
         self.uid: Optional[str] = None
         self.space_url: Optional[str] = None
         self._last_formhash: Optional[str] = None
+        self.using_cookie = bool(settings.cookie.strip())
+        if self.using_cookie:
+            self._load_cookie_header(settings.cookie)
+
+    def _load_cookie_header(self, cookie_header: str) -> None:
+        """把浏览器复制的 Cookie 请求头加载进独立 CookieJar（不在日志中输出）。"""
+        jar: SimpleCookie = SimpleCookie()
+        jar.load(cookie_header)
+        parsed = urlparse(self._base_url())
+        host = parsed.hostname or ""
+        if not host:
+            raise SiteChangedError("base_url 缺少有效主机名，无法加载 Cookie")
+        secure = parsed.scheme == "https"
+        for name, morsel in jar.items():
+            cookie = Cookie(
+                version=0,
+                name=name,
+                value=morsel.value,
+                port=None,
+                port_specified=False,
+                domain=host,
+                domain_specified=False,
+                domain_initial_dot=False,
+                path="/",
+                path_specified=True,
+                secure=secure,
+                expires=None,
+                discard=True,
+                comment=None,
+                comment_url=None,
+                rest={},
+                rfc2109=False,
+            )
+            self.cookies.set_cookie(cookie)
+        logger.debug("已加载 %s 个 Cookie（Cookie 会话模式）", len(jar))
 
     def _ssl_context(self) -> ssl.SSLContext:
         context = ssl.create_default_context()
@@ -173,7 +209,9 @@ class DiscuzClient:
         raise NetworkError(f"网络请求失败：{method.upper()} {redact_url(url)}：{last_error}")  # pragma: no cover
 
     def login(self, username: str, password: str) -> LoginResult:
-        """登录并返回个人空间入口。"""
+        """登录并返回个人空间入口；配置了 FOURKSJ_COOKIE 时验证浏览器会话。"""
+        if self.using_cookie:
+            return self._login_with_cookie()
         login_page = self._request("GET", self.settings.login_path)
         if detect_parked_site(login_page.text):
             raise SiteChangedError("目标站点返回域名停放/跳转页，域名可能已更换或站点已关闭")
@@ -202,6 +240,7 @@ class DiscuzClient:
             "password": password,
             "questionid": "0",
             "answer": "",
+            "cookietime": "2592000",
         }
         response = self._request("POST", submit_path, data=payload, headers=headers)
         ok, message = classify_login_response(response.text)
@@ -218,8 +257,22 @@ class DiscuzClient:
             raise SiteChangedError("登录响应成功，但未能从首页获取用户 ID（discuz_uid），站点结构可能已变化")
         self.uid = uid
         self.space_url = self._url(f"/space-uid-{uid}.html")
+        self._last_formhash = extract_formhash(home.text)
         logger.info("登录成功，UID=%s", uid)
         return LoginResult(uid=uid, space_url=self.space_url, message=message)
+
+    def _login_with_cookie(self) -> LoginResult:
+        """Cookie 会话模式：访问首页并确认 discuz_uid 有效。"""
+        home = self._request("GET", self.settings.home_path)
+        if detect_parked_site(home.text):
+            raise SiteChangedError("目标站点返回域名停放/跳转页，域名可能已更换或站点已关闭")
+        uid = extract_uid(home.text)
+        if not uid or uid == "0":
+            raise LoginError("Cookie 已失效或未登录（未找到有效 discuz_uid），请重新登录后在浏览器复制 Cookie 更新 FOURKSJ_COOKIE")
+        self.uid = uid
+        self.space_url = self._url(f"/space-uid-{uid}.html")
+        logger.info("Cookie 会话有效，UID=%s", uid)
+        return LoginResult(uid=uid, space_url=self.space_url, message="Cookie 登录有效")
 
     def get_coins(self, space_url: Optional[str] = None) -> Optional[int]:
         """读取个人空间页的 K 币余额；解析不到时返回 None（不视为致命错误）。"""
@@ -259,7 +312,9 @@ class DiscuzClient:
         return classify_checkin_response(response.text)
 
     def logout(self) -> bool:
-        """尽力退出登录（失败不抛出异常）。"""
+        """尽力退出登录（失败不抛出异常）；Cookie 会话模式不退出以保留会话。"""
+        if self.using_cookie:
+            return False
         formhash = self._last_formhash
         if not formhash:
             return False
@@ -296,9 +351,17 @@ class DiscuzClient:
 
         formhash = extract_formhash_input(login_page.text)
         loginhash = extract_loginhash(login_page.text)
+        has_captcha = "updateseccode(" in login_page.text or "seccodeverify" in login_page.text
         if formhash and loginhash:
             result.discuz_login = True
-            result.message = "检测到 Discuz 登录表单（formhash/loginhash），可以运行 run 子命令"
+            result.login_captcha = has_captcha
+            if has_captcha:
+                result.message = (
+                    "检测到 Discuz 登录表单（formhash/loginhash），但登录页启用图片验证码："
+                    "账号密码自动登录会被人机验证拦截，推荐使用 FOURKSJ_COOKIE 会话模式"
+                )
+            else:
+                result.message = "检测到 Discuz 登录表单（formhash/loginhash），可以运行 run 子命令"
         elif detect_parked_site(login_page.text):
             result.parked = True
             result.message = "登录页返回域名停放/跳转页"

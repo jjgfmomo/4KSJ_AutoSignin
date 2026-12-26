@@ -61,9 +61,11 @@ class FakeNotifier:
         return [NotificationResult("serverchan", True, "ok")]
 
 
-def make_settings(accounts):
+def make_settings(accounts, mode="checkin", cookie=""):
     return Settings(
         base_url="https://example.invalid",
+        mode=mode,
+        cookie=cookie,
         timeout=2,
         retries=0,
         backoff=0,
@@ -236,6 +238,64 @@ class RunnerTests(unittest.TestCase):
         runner, _, _, _ = make_runner(settings, script)
         report = runner.run(skip_notify=True)
         self.assertIn("暂未变化", report.accounts[0].message)
+
+    def test_login_mode_only_logs_in_no_checkin_or_coins(self):
+        settings = make_settings([Account("alice", "pw", name="主号")], mode="login")
+        runner, notifier, clients, log = make_runner(settings, {"alice": {}})
+        report = runner.run()
+        outcome = report.accounts[0]
+        self.assertEqual(report.mode, "login")
+        self.assertEqual(outcome.status, "logged_in")
+        self.assertEqual(outcome.status_label(), "登录成功")
+        self.assertIn("每日登录", outcome.message)
+        self.assertEqual(outcome.coins_before, None)
+        self.assertEqual(clients[0].checkin_calls, 0)
+        self.assertEqual(clients[0].logout_calls, 1)
+        self.assertEqual(report.totals()["logged_in"], 1)
+        self.assertEqual(len(notifier.messages), 1)
+        self.assertEqual(notifier.messages[0][0], "4K世界每日登录：登录成功")
+        self.assertIn("时间：", notifier.messages[0][1])
+
+    def test_login_mode_failure_title_and_no_logout_on_login_failure(self):
+        settings = make_settings([
+            Account("alice", "pw", name="甲"),
+            Account("bob", "pw2", name="乙"),
+        ], mode="login")
+        script = {
+            "alice": {"login_error": LoginError("Cookie 已失效")},
+            "bob": {},
+        }
+        runner, notifier, clients, _ = make_runner(settings, script)
+        report = runner.run()
+        self.assertEqual(report.accounts[0].status, "failed")
+        self.assertEqual(report.accounts[1].status, "logged_in")
+        self.assertEqual(report.totals()["logged_in"], 1)
+        self.assertEqual(report.totals()["failed"], 1)
+        self.assertEqual(notifier.messages[0][0], "4K世界每日登录：成功 1 / 失败 1")
+        self.assertEqual(clients[0].logout_calls, 0)
+        self.assertEqual(clients[1].logout_calls, 1)
+
+    def test_login_mode_captcha_hint(self):
+        settings = make_settings([Account("alice", "pw")], mode="login")
+        script = {"alice": {"login_error": CaptchaRequired("验证码错误")}}
+        runner, _, _, _ = make_runner(settings, script)
+        report = runner.run(skip_notify=True)
+        self.assertEqual(report.accounts[0].status, "failed")
+        self.assertIn("FOURKSJ_COOKIE", report.accounts[0].message)
+
+    def test_cookie_session_not_logged_out(self):
+        class CookieClient(FakeClient):
+            using_cookie = True
+        settings = make_settings([Account("", "", name="Cookie 会话")], mode="login", cookie="auth=1")
+        holder = {}
+        def factory(_settings):
+            client = CookieClient({}, [])
+            holder["client"] = client
+            return client
+        runner = Runner(settings, client_factory=factory, notifier_factory=lambda _c: FakeNotifier(), sleep_fn=lambda _: None)
+        report = runner.run(skip_notify=True)
+        self.assertEqual(report.accounts[0].status, "logged_in")
+        self.assertEqual(holder["client"].logout_calls, 0)
 
 
 if __name__ == "__main__":

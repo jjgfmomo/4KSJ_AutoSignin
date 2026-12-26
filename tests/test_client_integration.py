@@ -11,6 +11,7 @@ from tests.helpers import MockDiscuzServer
 def local_settings(base_url, **overrides):
     values = dict(
         base_url=base_url,
+        mode="checkin",
         timeout=5,
         retries=0,
         backoff=0,
@@ -122,6 +123,51 @@ class ClientIntegrationTests(unittest.TestCase):
         self.assertTrue(inspection.reachable)
         self.assertFalse(inspection.discuz_login)
         self.assertIn("Discuz", inspection.message)
+
+    def test_cookie_session_login_and_no_logout(self):
+        settings = local_settings(
+            self.server.base_url,
+            mode="login",
+            cookie="auth=1",
+            accounts=[Account("", "", name="Cookie 会话")],
+        )
+        client = DiscuzClient(settings)
+        self.assertTrue(client.using_cookie)
+        login = client.login("", "")
+        self.assertEqual(login.uid, "4242")
+        self.assertIn("Cookie", login.message)
+        self.assertFalse(client.logout())
+        self.assertEqual(self.server.state["login_attempts"], 0)
+        self.assertEqual(self.server.state["logout_hits"], 0)
+
+    def test_invalid_cookie_raises_login_error(self):
+        settings = local_settings(
+            self.server.base_url,
+            mode="login",
+            cookie="auth=invalid",
+            accounts=[Account("", "", name="Cookie 会话")],
+        )
+        client = DiscuzClient(settings)
+        with self.assertRaises(LoginError) as ctx:
+            client.login("", "")
+        self.assertIn("Cookie", str(ctx.exception))
+
+    def test_login_mode_runner_with_real_client(self):
+        settings = local_settings(self.server.base_url, mode="login", accounts=[Account("rider", "s3cret-pass", name="测试主号")])
+        runner = Runner(settings, notifier_factory=lambda _cfg: None, sleep_fn=lambda _: None)
+        report = runner.run(skip_notify=True)
+        outcome = report.accounts[0]
+        self.assertEqual(outcome.status, "logged_in")
+        self.assertEqual(self.server.state["login_attempts"], 1)
+        self.assertEqual(self.server.state["checkin_hits"], 0)
+        self.assertEqual(self.server.state["logout_hits"], 1)
+
+    def test_doctor_detects_login_captcha(self):
+        self.server.state["login_page_captcha"] = True
+        inspection = DiscuzClient(local_settings(self.server.base_url)).inspect_site()
+        self.assertTrue(inspection.discuz_login)
+        self.assertTrue(inspection.login_captcha)
+        self.assertIn("FOURKSJ_COOKIE", inspection.message)
 
     def test_runner_end_to_end_with_real_client(self):
         class DummyNotifier:

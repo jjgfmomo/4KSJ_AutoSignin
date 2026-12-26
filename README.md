@@ -1,116 +1,114 @@
-# 4KSJ AutoSignin v2.0
+# 4KSJ AutoLogin / AutoSignin v2.1
 
-一个**零第三方依赖**的 Discuz 论坛每日自动签到工具：支持多账号、TOML/环境变量配置、Server酱 / PushPlus / Webhook 通知、Docker、GitHub Actions 与青龙面板。
+一个**零第三方依赖**的 Discuz 每日自动登录 / 签到工具，当前默认目标为 **https://www.4ksj.org/**（4K世界，Discuz! X3.5）：每天在**不固定的时间**执行一次登录/会话校验；同时保留多账号、Discuz 签到插件适配、通知、Docker、GitHub Actions 与青龙面板支持。
 
-> **重要现状说明（2026-12）**
+> **2026-12-26 实测站点说明**
 >
-> - 原项目默认域名 `https://www.4ksj.com` 目前已经是**域名停放页**（parklogic），原有 Discuz 论坛已不可用。
-> - 4K世界公告的新域名 `https://4kzn.com` 目前是 **WordPress + OneNav** 站点，未发现每日签到/积分入口，因此本工具默认的 Discuz 签到流程不适用于新站。
-> - 本项目已重写为通用的 **Discuz 自动签到框架**（默认仍保留原 4ksj 的登录与 `/qiandao.php?sign=` 签到接口），可通过配置适配仍在使用 Discuz + 签到插件的论坛。
-> - 运行前请先用 `python3 4ksj.py doctor` 检查目标站点；本工具**不会绕过验证码或人机验证**。
+> - `https://www.4ksj.org/` 可正常访问，是 **Discuz! X3.5** 论坛（`Discuz 登录入口：可用`）。
+> - 未发现每日签到插件：`/qiandao/` 返回 404，常见 `plugin.php?id=...sign` 均提示“插件不存在或已关闭”。因此默认模式改为 `login`（每天登录/验证会话一次，不签到）。
+> - **登录页需要图形验证码**：直接 POST 账号密码会返回“抱歉，验证码填写错误”。本工具**不会识别或绕过验证码**。
+> - 为此新增 **Cookie 会话模式**：你在浏览器里手动登录 4ksj.org 一次（勾选“自动登录”），把浏览器请求头里的 `Cookie` 整串保存为 `FOURKSJ_COOKIE`；脚本每天用这个已登录会话访问首页校验登录态并保活。Cookie 失效时会明确报错提醒你重新复制。
+> - 原 `www.4ksj.com` 已是域名停放页；`4kzn.com` 是 WordPress/OneNav 站点，无签到入口。
+> - 运行前请先执行 `python3 4ksj.py doctor`；默认每天随机时间由 GitHub Actions 工作流在固定触发后再**随机等待 0–4 小时**实现（约北京时间 08:17–12:17），也可在本机用 `--random-delay` 自定义。
 
 ---
 
-## 相比原版的完善点
+## 快速开始（4ksj.org 推荐：Cookie 会话模式）
 
-| 方面 | v1 原版 | v2.0 |
-| :--- | :--- | :--- |
-| 依赖 | 需要 `httpx[http2]`，部分环境安装困难 | **纯 Python 标准库**（`urllib`、`tomllib`），零运行时依赖 |
-| 账号安全 | 账号密码硬编码在脚本里，容易误提交 | 环境变量 / TOML + `${ENV}` 占位符；日志脱敏、报告不含密码、不打印签到 token |
-| 结构 | 单文件 180 行，全局变量互相依赖 | 模块化包 `fourksj/`（解析、客户端、配置、通知、编排、CLI 分层） |
-| 多账号 | 不支持 | `[[accounts]]` 或 `FOURKSJ_USERNAME_2...` 多账号顺序执行、失败隔离 |
-| 稳定性 | 无超时/重试，异常直接退出；中文用户名易编码出错 | 超时、指数退避重试、5xx/429 重试、显式 UTF-8 表单编码、GBK/GB18030 页面解码 |
-| 站点变化 | 无提示 | `doctor` 体检命令：识别域名停放、非 Discuz 站点（如 WordPress）、验证码页；`SiteChangedError` 给出明确失败原因 |
-| 反自动化边界 | 未处理验证码 | 检测到 `seccode/验证码/geetest` 直接失败并提示，不尝试绕过 |
-| 通知 | Server酱、PushPlus，失败会抛异常 | Server酱、PushPlus、通用 Webhook；单个通知失败不影响签到结果，全部只记录不崩溃 |
-| 可观测性 | `print` | 结构化日志（stderr / 可选 `--log-file`）、`--json` 输出、退出码约定、汇总统计 |
-| 可演练 | 无 | `--dry-run` 只校验配置不登录不签到；`--skip-notify` 跳过推送 |
-| 自动化 | 上游附带的 PyPI 发布 workflow（不适用） | GitHub Actions 定时签到 + CI 测试；Dockerfile；青龙面板部署说明 |
-| 测试 | 无 | 54 项标准库 `unittest`：解析器、配置、通知、编排、本地 Mock Discuz 端到端、CLI |
-
----
-
-## 快速开始
-
-要求：**Python 3.9+**（只用环境变量时 3.9+ 即可；读取 `config.toml` 需要 Python 3.11+ 或安装 `tomli`）。
+要求：**Python 3.9+**（只使用环境变量时 3.9+ 即可；读取 `config.toml` 需要 Python 3.11+ 或安装 `tomli`）。
 
 ```bash
 git clone git@github.com:jjgfmomo/4KSJ_AutoSignin.git
 cd 4KSJ_AutoSignin
 
-# 1) 只通过环境变量提供账号（推荐用于临时运行/容器/CI）
-export FOURKSJ_USERNAME="你的账号"
-export FOURKSJ_PASSWORD="你的密码"
+# 1) 在 Chrome 手动登录 https://www.4ksj.org/ 并勾选“自动登录”
+#    F12 → Network → 刷新 → 点 www.4ksj.org 的请求 → Request Headers → 复制 Cookie 整串
+export FOURKSJ_COOKIE='粘贴浏览器 Cookie 请求头的整串内容'
 
-# 2) 先体检目标站点（确认仍是 Discuz 且有登录表单）
+# 2) 体检站点（可单独运行，Cookie 仅用于通过本地配置校验）
 python3 4ksj.py doctor
 
-# 3) 演练（只校验配置，不登录、不签到、不推送）
+# 3) 演练：只校验配置，不发网络请求、不等待
 python3 4ksj.py run --dry-run
 
-# 4) 正式执行
+# 4) 立即验证登录会话
 python3 4ksj.py run
+
+# 5) 随机延迟 0~14400 秒后执行（每天不定时间）
+python3 4ksj.py run --random-delay 14400
 ```
 
-或使用配置文件：
+> 不要把 Cookie 发到聊天窗口、写进仓库或 README；它等同于你的登录态。Cookie 有过期时间，收到“Cookie 已失效”通知/报错后，在浏览器重新登录并更新 Secret 即可。
+
+**如何从 Chrome 复制 Cookie（详细）**
+
+1. Chrome 打开 `https://www.4ksj.org/`，登录账号并勾选“自动登录”。
+2. 按 `F12` 打开开发者工具 → `Network（网络）` → 按 `Ctrl+R / Cmd+R` 刷新。
+3. 点左侧任意一条 `www.4ksj.org` 的请求（文档类型）。
+4. 右侧 `Headers（标头）` → `Request Headers（请求标头）` → 找到 `Cookie:`，复制冒号后面的完整字符串（通常包含 `fRU4_2132_saltkey=...; fRU4_2132_auth=...` 等）。
+5. 把它设为环境变量 `FOURKSJ_COOKIE` 或 GitHub Secret `FOURKSJ_COOKIE`。
+
+如果使用账号密码模式（适合没有验证码的其它 Discuz 站点）：
 
 ```bash
-python3 4ksj.py init-config          # 生成 config.toml（权限 600）
-# 编辑 config.toml；可把 username/password 直接写成 ${FOURKSJ_USERNAME} 等占位符
-export FOURKSJ_USERNAME="你的账号"
-export FOURKSJ_PASSWORD="你的密码"
-python3 4ksj.py run --config config.toml
+export FOURKSJ_USERNAME='你的账号'
+export FOURKSJ_PASSWORD='你的密码'
+python3 4ksj.py run --mode login    # 仅登录；4ksj.org 会被验证码拦截并如实报错
+python3 4ksj.py run --mode checkin  # 登录并调用签到插件（需要目标站有对应插件）
 ```
 
-> **注意**：原 `www.4ksj.com` 已停放、新站 `4kzn.com` 无签到入口，因此在未把 `base_url` 指向可用 Discuz 站点前，`run` 会失败并说明原因，这是预期行为。
+> 在 `www.4ksj.org` 上，账号密码自动登录会因图形验证码失败（退出码 1，提示改用 `FOURKSJ_COOKIE`）；这是有意的边界，不会尝试绕过验证码。Cookie 会话模式在 Cookie 有效时退出码为 0。
 
 ---
 
 ## 命令说明
 
 ```text
-python3 4ksj.py [run] [--config PATH] [--dry-run] [--json] [--skip-notify] [-v] [--log-file PATH]
+python3 4ksj.py [run] [--config PATH] [--mode login|checkin] [--random-delay MAX_SECONDS]
+                [--dry-run] [--json] [--skip-notify] [-v] [--log-file PATH]
 python3 4ksj.py doctor [--config PATH] [--url URL] [-v]
 python3 4ksj.py init-config [--output config.toml] [--force]
 python3 4ksj.py --version
 ```
 
-- 不写子命令时默认是 `run`；也支持 `python3 -m fourksj run ...`。
-- `--json` 时 stdout 只输出 JSON，日志走 stderr，便于青龙/脚本解析。
-- `--dry-run` 只校验配置并返回计划执行的账号，不发任何网络请求。
-- `doctor` 会输出：是否可访问、HTTP 状态、最终地址、是否域名停放、是否找到 Discuz 登录表单。
+- 默认子命令 `run`；默认模式 `login`（仅登录/会话校验），`--mode checkin` 才调用 Discuz 签到插件。
+- `--random-delay MAX_SECONDS`：执行前随机等待 `0~MAX_SECONDS` 秒（`--dry-run` 时不等待），用于“每天不定时间”运行。
+- `--json`：stdout 只输出 JSON，日志走 stderr，便于自动化解析。
+- `--dry-run`：只校验配置，不登录、不签到、不推送。
+- `doctor`：输出能否访问、HTTP 状态、最终地址、是否停放、是否 Discuz 登录入口、**是否要求登录图片验证码**。
 
 **退出码**
 
 | 退出码 | 含义 |
 | :--- | :--- |
-| `0` | 所有账号签到成功或今日已签（或 dry-run 完成） |
-| `1` | 至少一个账号签到失败 |
-| `2` | 配置错误（缺少账号、字段非法、配置文件不存在等） |
-| `3` | `doctor` 判断站点不可用/已停放/非 Discuz |
+| `0` | 所有账号登录成功 / 签到成功或已签（或 dry-run 完成） |
+| `1` | 至少一个账号失败（如 Cookie 失效、验证码拦截、网络错误） |
+| `2` | 配置错误（缺少凭据、字段非法、配置文件不存在等） |
+| `3` | `doctor` 判断站点不可用 / 已停放 / 非 Discuz |
 
-`--json` 输出示例：
+`--json` 登录模式输出示例：
 
 ```json
 {
-  "version": "2.0.0",
-  "site": "https://www.4ksj.com",
+  "version": "2.1.0",
+  "site": "https://www.4ksj.org",
+  "mode": "login",
   "dry_run": false,
-  "started_at": "2026-12-26T13:45:00+08:00",
-  "finished_at": "2026-12-26T13:45:04+08:00",
-  "totals": {"success": 1, "already": 0, "failed": 0, "skipped": 0, "delta": 12},
+  "started_at": "2026-12-26T14:00:00+08:00",
+  "finished_at": "2026-12-26T14:00:02+08:00",
+  "totals": {"logged_in": 1, "success": 0, "already": 0, "failed": 0, "skipped": 0, "delta": 0},
   "accounts": [
     {
-      "account": "主账号",
-      "username_masked": "ri***r",
-      "status": "success",
-      "message": "签到成功，本次获得 12 个K币",
-      "coins_before": 100,
-      "coins_after": 112,
-      "delta": 12
+      "account": "Cookie 会话",
+      "username_masked": "***",
+      "status": "logged_in",
+      "message": "Cookie 登录有效（每日登录，不签到）",
+      "coins_before": null,
+      "coins_after": null,
+      "delta": null
     }
   ],
-  "notifications": [{"service": "serverchan", "ok": true, "detail": "ok"}]
+  "notifications": []
 }
 ```
 
@@ -118,36 +116,38 @@ python3 4ksj.py --version
 
 ## 配置项
 
-配置文件 `config.toml`（可用 `--config` 或 `FOURKSJ_CONFIG` 指定）支持环境变量引用 `${VAR}`，引用不存在时会直接报错，避免空密码运行。
+配置文件 `config.toml`（`--config` 或 `FOURKSJ_CONFIG`）支持 `${VAR}` 占位符，引用不存在会直接报错。`init-config` 生成的模板已预置 `base_url = "https://www.4ksj.org"` 与 `mode = "login"`。
 
 ### `[site]`
 
 | 字段 | 默认值 | 环境变量 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `base_url` | `https://www.4ksj.com` | `FOURKSJ_BASE_URL` | 目标论坛地址；按需改为仍可用的 Discuz 站点 |
+| `base_url` | `https://www.4ksj.org` | `FOURKSJ_BASE_URL` | 目标论坛地址 |
+| `mode` | `login` | `FOURKSJ_MODE` | `login` = 每日仅登录/校验会话；`checkin` = 登录后签到 |
+| `cookie` | 空 | `FOURKSJ_COOKIE` | Cookie 会话请求头；设置后优先于账号密码，只需一个会话。可带 `Cookie:` 前缀 |
 | `timeout` | `15` | `FOURKSJ_TIMEOUT` | 单次 HTTP 请求超时（秒） |
-| `retries` | `2` | `FOURKSJ_RETRIES` | 失败后的额外重试次数（总尝试 = retries + 1）；仅对网络错误、408/425/429/5xx 重试 |
-| `backoff` | `1.5` | `FOURKSJ_BACKOFF` | 退避基数（秒），第 n 次重试等待 `backoff * 2^(n-1)` |
-| `proxy` | 空 | `FOURKSJ_PROXY` | 显式 HTTP/HTTPS 代理，如 `http://127.0.0.1:7890`；留空为直连（不读取系统代理） |
-| `verify_tls` | `true` | `FOURKSJ_VERIFY_TLS` | 是否校验证书；仅在明确了解风险时才设为 `false` |
-| `account_delay` | `1.0` | `FOURKSJ_ACCOUNT_DELAY` | 多账号之间的等待秒数 |
+| `retries` | `2` | `FOURKSJ_RETRIES` | 网络错误/408/425/429/5xx 重试次数 |
+| `backoff` | `1.5` | `FOURKSJ_BACKOFF` | 退避基数（秒） |
+| `proxy` | 空 | `FOURKSJ_PROXY` | 显式 HTTP/HTTPS 代理；留空直连 |
+| `verify_tls` | `true` | `FOURKSJ_VERIFY_TLS` | 是否校验证书 |
+| `account_delay` | `1.0` | `FOURKSJ_ACCOUNT_DELAY` | 多账号间隔秒数 |
 | `login_path` | `/member.php?mod=logging&action=login` | — | 登录页路径 |
-| `checkin_page_path` | `/qiandao/` | `FOURKSJ_CHECKIN_PAGE_PATH` | 签到页（用于提取 formhash） |
-| `checkin_path` | `/qiandao.php?sign={formhash}` | `FOURKSJ_CHECKIN_PATH` | 签到接口模板，必须包含 `{formhash}` |
-| `logout_path` | `/member.php?mod=logging&action=logout&formhash={formhash}` | — | 退出登录路径 |
+| `checkin_page_path` | `/qiandao/` | `FOURKSJ_CHECKIN_PAGE_PATH` | 签到页（仅 `checkin` 模式） |
+| `checkin_path` | `/qiandao.php?sign={formhash}` | `FOURKSJ_CHECKIN_PATH` | 签到接口模板（仅 `checkin` 模式） |
+| `logout_path` | `/member.php?mod=logging&action=logout&formhash={formhash}` | — | 退出路径（Cookie 模式不会退出，以保留会话） |
 | `user_agent` | Chrome 122 UA | — | 自定义 User-Agent |
 
 ### `[notify]`
 
 | 字段 | 环境变量 | 说明 |
 | :--- | :--- | :--- |
-| `serverchan_key` | `FOURKSJ_SERVERCHAN_KEY` | Server酱 SendKey；以 `SCT` 开头走 `sctapi.ftqq.com`，否则走旧版 `sc.ftqq.com` |
-| `pushplus_token` | `FOURKSJ_PUSHPLUS_TOKEN` | PushPlus token，POST `https://www.pushplus.plus/send` |
-| `webhook_url` | `FOURKSJ_WEBHOOK_URL` | 通用 Webhook，POST JSON：`{"title": "...", "content": "..."}` |
+| `serverchan_key` | `FOURKSJ_SERVERCHAN_KEY` | Server酱 SendKey |
+| `pushplus_token` | `FOURKSJ_PUSHPLUS_TOKEN` | PushPlus token |
+| `webhook_url` | `FOURKSJ_WEBHOOK_URL` | 通用 Webhook，POST `{"title": "...", "content": "..."}` |
 
-三个通知渠道可任意组合；全部留空则不发通知。
+通知里不会包含密码或 Cookie；登录模式单账号成功标题为“4K世界每日登录：登录成功”，失败为“4K世界每日登录：失败”。
 
-### `[[accounts]]` 与多账号
+### `[[accounts]]` 与多账号（仅非 Cookie 模式）
 
 ```toml
 [[accounts]]
@@ -155,171 +155,102 @@ name = "主账号"
 username = "${FOURKSJ_USERNAME}"
 password = "${FOURKSJ_PASSWORD}"
 enabled = true
-
-[[accounts]]
-name = "备用账号"
-username = "${FOURKSJ_USERNAME_2}"
-password = "${FOURKSJ_PASSWORD_2}"
-enabled = true
 ```
 
-也可以完全不写配置文件，仅用环境变量：
-
-```bash
-export FOURKSJ_USERNAME=u1 FOURKSJ_PASSWORD=p1
-export FOURKSJ_USERNAME_2=u2 FOURKSJ_PASSWORD_2=p2   # 追加第二账号（_2 到 _9）
-export FOURKSJ_ACCOUNT_NAME_2="备用账号"
-```
-
-合并规则：环境变量覆盖配置文件中同名项；`FOURKSJ_USERNAME` / `FOURKSJ_PASSWORD` 会覆盖配置文件中第一个启用账号；`_2`...`_9` 会按用户名去重追加。
+也可以只用环境变量：`FOURKSJ_USERNAME` / `FOURKSJ_PASSWORD`，追加多账号用 `FOURKSJ_USERNAME_2`…`_9`。**设置 `FOURKSJ_COOKIE` 后进入 Cookie 会话模式，账号密码与 `[[accounts]]` 会被忽略**，只运行一个“Cookie 会话”。
 
 ---
 
-## GitHub Actions 定时签到
+## GitHub Actions 每天不定时间登录
 
-仓库已包含 `.github/workflows/signin.yml`：每天 01:23 UTC（北京时间 09:23）运行，也支持在 Actions 页面手动触发（可选 dry-run）。
+仓库 `.github/workflows/signin.yml` 已配置：
 
-1. 打开仓库 **Settings → Secrets and variables → Actions**
-2. 在 **Secrets** 新建：
-   - `FOURKSJ_USERNAME`、`FOURKSJ_PASSWORD`（必填）
-   - 可选：`FOURKSJ_SERVERCHAN_KEY`、`FOURKSJ_PUSHPLUS_TOKEN`、`FOURKSJ_WEBHOOK_URL`
-   - 可选第二账号：`FOURKSJ_USERNAME_2`、`FOURKSJ_PASSWORD_2`
-3. 在 **Variables** 可选新建 `FOURKSJ_BASE_URL`（目标站点地址）
-4. 打开 **Actions → 4KSJ 每日自动签到 → Run workflow** 先 dry-run 或手动跑一次
-5. **Fork 仓库默认会禁用定时工作流**：请在 Actions 页面点 **Enable workflow**；Fork 仓库连续 60 天无提交活动时 GitHub 可能自动停用 schedule，需要偶尔手动触发或保持仓库活跃
+- 每天 `00:17 UTC`（北京时间 `08:17`）触发，随后通过 `--random-delay 14400` 随机等待 **0–4 小时**再执行，因此每天实际登录时间不固定（约北京时间 **08:17–12:17**；GitHub 调度本身可能延迟几分钟）。job 超时设为 360 分钟以容纳等待。
+- 也支持在 Actions 页面 **Run workflow** 手动触发；`dry_run=true` 只校验配置，`delay_max_seconds` 默认 `0` 立即执行。
 
-> 由于 `www.4ksj.com` 已停放且新站 `4kzn.com` 无签到入口，**在找到可用的 Discuz 站点并把 `FOURKSJ_BASE_URL` 指向它之前，Action 会按预期报失败**。
+**配置步骤**
 
-CI 工作流 `.github/workflows/ci.yml` 会在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 54 项测试。
+1. 在 Chrome 登录 `https://www.4ksj.org/`（勾选自动登录），按上文复制 Cookie。
+2. 打开仓库 **Settings → Secrets and variables → Actions → Secrets**，新建 Secret：
+   - `FOURKSJ_COOKIE`（**推荐，4ksj.org 用这个**）：粘贴完整 Cookie 字符串。
+   - 或（无验证码的其它 Discuz 站点）`FOURKSJ_USERNAME`、`FOURKSJ_PASSWORD`。
+   - 可选：`FOURKSJ_SERVERCHAN_KEY`、`FOURKSJ_PUSHPLUS_TOKEN`、`FOURKSJ_WEBHOOK_URL`。
+3. **Variables** 可选：`FOURKSJ_BASE_URL`（默认已是 `https://www.4ksj.org`）、`FOURKSJ_MODE`（默认 `login`）。
+4. 打开 **Actions → 4KSJ 每日随机时间登录 → Run workflow**，先勾选 `dry_run=true` 验证配置，再手动运行一次验证 Cookie 有效。
+5. Fork 仓库默认可能禁用工作流：在 Actions 页面点击 **Enable workflow**；Fork 仓库连续 60 天无提交活动时 GitHub 可能自动停用 schedule，需要偶尔手动触发或保持仓库活跃。
+
+> Cookie 会过期（通常约 30 天，取决于 Discuz 自动登录设置）；若 Actions 失败提示“Cookie 已失效”，重新在浏览器登录并更新 Secret `FOURKSJ_COOKIE` 即可。
+
+CI 工作流 `.github/workflows/ci.yml` 在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 **70 项测试**。
 
 ---
 
 ## 青龙面板部署
 
-1. 在青龙面板「脚本管理」中新建脚本目录或克隆本仓库到 `/ql/data/scripts/4KSJ_AutoSignin`（也可直接把 `4ksj.py` 与 `fourksj/` 整个目录复制进去）。
-2. 安装依赖：**无需安装任何 pip 包**（零第三方依赖）；如果青龙内置 Python 低于 3.11 且需要使用 `config.toml`，可把 `tomli` 加入依赖（`pip install tomli`），或只用环境变量。
-3. 新建定时任务，命令示例：
+1. 克隆/复制本仓库到 `/ql/data/scripts/4KSJ_AutoSignin`（需包含 `4ksj.py` 与 `fourksj/`）。
+2. 无需安装任何 pip 包；如果青龙 Python < 3.11 且需读取 TOML，可装 `tomli` 或只用环境变量。
+3. 在青龙「环境变量」设置 `FOURKSJ_COOKIE`（4ksj.org 推荐）或 `FOURKSJ_USERNAME`/`FOURKSJ_PASSWORD`。
+4. 新建定时任务，例如每天跑一次并随机延迟 0–6 小时：
 
 ```bash
-cd /ql/data/scripts/4KSJ_AutoSignin && python3 4ksj.py run --json --log-file /ql/data/logs/4ksj.log
+cd /ql/data/scripts/4KSJ_AutoSignin && python3 4ksj.py run --random-delay 21600 --json --log-file /ql/data/logs/4ksj.log
 ```
 
-4. 在青龙「环境变量」中设置 `FOURKSJ_USERNAME`、`FOURKSJ_PASSWORD`（多账号用 `_2`、`_3`...），通知变量可选。
-5. 先在青龙终端手动运行 `python3 4ksj.py doctor` 与 `python3 4ksj.py run --dry-run` 验证；原 `4ksj.py` 中硬编码的账号密码写法已废弃。
+5. 先在青龙终端执行 `python3 4ksj.py doctor` 与 `python3 4ksj.py run --dry-run` 验证。
 
 ---
 
 ## Docker
 
 ```bash
-docker build -t 4ksj-autosignin:2.0 .
+docker build -t 4ksj-autologin:2.1 .
 docker run --rm \
-  -e FOURKSJ_USERNAME="你的账号" \
-  -e FOURKSJ_PASSWORD="你的密码" \
-  -e FOURKSJ_SERVERCHAN_KEY="SCT..." \
-  4ksj-autosignin:2.0 run --json
+  -e FOURKSJ_COOKIE='fRU4_2132_saltkey=...; fRU4_2132_auth=...' \
+  -e FOURKSJ_SERVERCHAN_KEY='SCT...' \
+  4ksj-autologin:2.1 run --json
 ```
 
-如需挂载配置文件：
+挂载配置与随机延迟示例：
 
 ```bash
 docker run --rm -v "$PWD/config.toml:/app/config.toml:ro" \
-  -e FOURKSJ_USERNAME -e FOURKSJ_PASSWORD 4ksj-autosignin:2.0 doctor
+  -e FOURKSJ_COOKIE 4ksj-autologin:2.1 run --random-delay 14400
 ```
 
-镜像内已设置 `TZ=Asia/Shanghai`，入口为 `python3 4ksj.py`，默认 `run`。
+镜像内 `TZ=Asia/Shanghai`，入口 `python3 4ksj.py`，默认 `run`。
 
 ---
 
-## 适配其它 Discuz 站点
+## 工作流程与适配其它 Discuz 站点
 
-本工具默认的登录/签到流程如下（与原 4K世界 2023-12 的流程一致）：
+**Cookie 会话模式（4ksj.org 默认推荐）**
 
-1. `GET [login_path]` → 提取 `formhash`（隐藏域）和 `loginhash`
-2. `POST [login_path]&loginsubmit=yes&loginhash=...&inajax=1`（UTF-8 表单）→ 校验 `succeedmessage` 等成功标记
-3. `GET /` → 提取 `discuz_uid` → 个人空间 `/space-uid-{uid}.html`
-4. `GET [checkin_page_path]` → 从隐藏域或退出链接提取 `formhash`
-5. `GET [checkin_path]`（`{formhash}` 占位）→ 响应包含 `<root><![CDATA[]]></root>` 或“签到成功”视为成功，“今日已签/已经签到”视为已签
+1. 把 `FOURKSJ_COOKIE` 加载进独立 CookieJar（日志和 JSON 都不输出 Cookie）。
+2. `GET /` → 检查非停放页，并从页面提取有效 `discuz_uid`。
+3. 提取成功 = 会话有效，报告 `status: "logged_in"`；提取不到 = 明确报 Cookie 已失效。
+4. 不调用退出登录，避免销毁会话。
 
-目标站点插件路径不同时，在 `[site]` 调整 `checkin_page_path`、`checkin_path` 与 `logout_path` 即可；若登录页/签到页结构变化较大，可用 `doctor` 与 `-v` 日志定位。**本项目不支持绕过验证码、滑块、人机验证或付费墙。**
+**账号密码模式 / 签到模式**
+
+1. `GET [login_path]` → 提取 `formhash`（隐藏域）和 `loginhash`；若登录页带 `seccode` 验证码，提交后如被拦截则报 `CaptchaRequired`，不绕过。
+2. `POST [login_path]&loginsubmit=yes&loginhash=...&inajax=1`（含 `cookietime=2592000`）→ 校验成功标记。
+3. `GET /` → 提取 `discuz_uid`；`login` 模式到此结束。
+4. `checkin` 模式：`GET [checkin_page_path]` 提取 `formhash` → `GET [checkin_path]` → 解析成功/已签/失败。
+
+适配其它 Discuz 站点时，在 `[site]` 调整 `base_url`、`mode`、`checkin_page_path`、`checkin_path` 即可；若登录页/签到页结构变化，先用 `doctor` 和 `-v` 日志定位。**本项目不支持绕过验证码、滑块、人机验证或付费墙。**
 
 ---
 
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests -t . -v   # 54 项测试
+python3 -m unittest discover -s tests -t . -v   # 70 项测试
 python3 scripts/check.py                        # 语法编译检查
 ```
 
-测试覆盖：
+测试覆盖：解析器（登录 token / formhash / UID / K币 / 验证码 / 停放页）、配置（TOML/环境变量/占位符/多账号/Cookie 模式/脱敏）、通知、编排（登录模式/签到模式/失败隔离/不退出 Cookie 会话/推送汇总）、本地 Mock Discuz 端到端（密码登录、签到、Cookie 会话、验证码拦截、doctor 验证码检测）与 CLI（JSON、随机延迟、模式覆盖、退出码）。
 
-- `tests/test_parsers.py`：登录 token / formhash / UID / K币提取、成功/失败/验证码/已签/停放页分类
-- `tests/test_config.py`：环境变量、TOML、占位符、多账号、环境变量覆盖、安全脱敏、模板权限
-- `tests/test_notifier.py`：Server酱新/旧接口、PushPlus、Webhook、失败不抛出
-- `tests/test_runner.py`：多账号编排、增量计算、dry-run、失败隔离、logout 调用、推送汇总
-- `tests/test_client_integration.py`：启动本地 Mock Discuz HTTP 服务，用真实 `urllib` Cookie/重试/编码跑通全流程
-- `tests/test_cli.py`：CLI 退出码、JSON 输出、doctor、init-config、`--version`
+## 历史版本
 
----
-
-## 目录结构
-
-```text
-4KSJ_AutoSignin/
-├── 4ksj.py                      # 兼容入口（等价于 python -m fourksj）
-├── fourksj/
-│   ├── __init__.py              # 版本号
-│   ├── __main__.py              # python -m fourksj
-│   ├── cli.py                   # 参数解析、日志、退出码
-│   ├── client.py                # urllib HTTP 客户端、重试、Cookie、登录/签到/体检
-│   ├── config.py                # TOML + 环境变量配置、脱敏
-│   ├── discuz.py                # 纯函数解析与响应分类
-│   ├── exceptions.py            # 异常类型
-│   ├── models.py                # 报告/结果数据结构
-│   ├── notifier.py              # Server酱 / PushPlus / Webhook
-│   └── runner.py                # 多账号签到编排与通知
-├── tests/                       # 54 项 unittest（含本地 Mock Discuz 服务）
-├── scripts/check.py             # 编译检查
-├── .github/workflows/
-│   ├── ci.yml                   # 推送/PR 自动测试
-│   └── signin.yml               # 每日定时签到（Secrets/手动触发）
-├── config.example.toml          # 配置模板
-├── .env.example                 # 环境变量示例
-├── Dockerfile
-├── pyproject.toml
-├── LICENSE
-├── CHANGELOG.md
-└── README.md
-```
-
----
-
-## 安全说明
-
-- **不要把账号密码、通知 Key 提交到 Git**。优先使用环境变量或平台 Secrets；`config.toml`、`.env` 已加入 `.gitignore`。
-- 日志与 JSON 报告中的用户名做了脱敏（如 `al***@example.com`、`ri***r`），不包含密码；URL 日志中的 `sign`、`formhash`、`token` 会被替换为 `***`。
-- 本项目为全新的 v2.0 实现；如果你曾在使用旧版脚本时把真实账号密码写进文件并提交过，请**立即修改该账号密码**并在仓库历史中清除旧提交。
-- 请遵守目标站点的用户协议与合理使用频率，默认账号间延迟 1 秒，避免高频请求。
-
----
-
-## 常见问题
-
-| 现象 | 原因与处理 |
-| :--- | :--- |
-| `站点返回域名停放/跳转页` | 目标域名已到期/更换（如 `www.4ksj.com`）。用 `doctor` 确认，把 `base_url` 改成仍可用的 Discuz 站点 |
-| `未找到 Discuz 的 formhash/loginhash` | 站点已换程序（如 `4kzn.com` 是 WordPress/OneNav）或登录路径变化；本工具不适用 |
-| `站点要求人机验证` | 登录/签到触发验证码；本工具不会绕过，请在浏览器手动完成或停用该站点自动签到 |
-| `HTTP 404` | `checkin_page_path`/`checkin_path` 与目标站点插件不一致，按站点实际路径修改 `[site]` |
-| 证书校验失败 | 目标站点证书链异常或本机 CA 不完整；确认站点可信后再评估 `verify_tls = false`（不推荐默认关闭） |
-| 通知失败 | 签到结果不受影响，查看汇总里的通知明细；检查 Key/Token 与网络 |
-| GitHub Actions 没有定时跑 | Fork 默认禁用工作流，需在 Actions 页面 Enable；Fork 长期无活动 schedule 可能被停用，手动 Run workflow 可恢复 |
-| 中文用户名登录失败 | v2.0 已按 UTF-8 `application/x-www-form-urlencoded` 提交；若站点使用 GBK 可反馈适配 |
-
----
-
-## 致谢与许可
-
-- 思路来源与原版：[hotinewang/4KSJ_AutoSignin](https://github.com/hotinewang/4KSJ_AutoSignin)（原版针对 4K世界旧 Discuz 站点，已失效）。
-- v2.0 为完全重写实现，采用 [MIT License](LICENSE)。
+- v2.0.0：零依赖重写、Discuz 自动签到、多账号、通知、GitHub Actions、54 项测试。
+- v2.1.0：默认目标迁移到 `www.4ksj.org`、`login` 仅登录模式、`FOURKSJ_COOKIE` 会话模式、`--random-delay` 每天不定时间、GitHub Actions 随机延迟、登录验证码 doctor 检测、70 项测试。详见 `CHANGELOG.md`。

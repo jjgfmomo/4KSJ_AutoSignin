@@ -1,10 +1,13 @@
 # 4KSJ AutoSignin 配置文件模板
-# 复制为 config.toml 后使用；建议用环境变量提供账号密码，不要提交真实凭据。
-# 注意：原 www.4ksj.com 已停放，当前脚本适用于 Discuz 论坛（默认保留原签到接口）。
-# 先运行 `python3 4ksj.py doctor` 确认目标站点是否仍为 Discuz 且有签到插件。
+# 建议使用环境变量 / GitHub Secrets 提供 Cookie 或账号密码，不要提交真实凭据。
+# 当前默认目标 www.4ksj.org 是 Discuz! X3.5 论坛，但登录页有图片验证码：
+# 推荐浏览器登录后复制 Cookie 到 FOURKSJ_COOKIE，以 Cookie 会话模式运行。
+# 先运行 `python3 4ksj.py doctor` 确认目标站点是否可用。
 
 [site]
-base_url = "https://www.4ksj.com"
+base_url = "https://www.4ksj.org"
+# login = 每天仅登录/验证会话；checkin = 登录并调用 Discuz 签到插件
+mode = "login"
 timeout = 15
 retries = 2
 backoff = 1.5
@@ -12,7 +15,9 @@ backoff = 1.5
 verify_tls = true
 # 账号之间的间隔秒数，避免触发限流
 account_delay = 1.0
-# 默认兼容原 4K世界 Discuz 签到接口；其它 Discuz 站点请按实际修改
+# Cookie 会话（推荐用环境变量 FOURKSJ_COOKIE 提供，不要直接写入文件）
+# cookie = "${FOURKSJ_COOKIE}"
+# 以下两项仅在 mode = "checkin" 时使用；4ksj.org 目前未发现签到插件
 checkin_page_path = "/qiandao/"
 checkin_path = "/qiandao.php?sign={formhash}"
 
@@ -22,15 +27,10 @@ serverchan_key = ""
 pushplus_token = ""
 webhook_url = ""
 
-[[accounts]]
-name = "主账号"
-username = "${FOURKSJ_USERNAME}"
-password = "${FOURKSJ_PASSWORD}"
-enabled = true
-
-# 多账号示例：取消注释并改为实际值（建议使用 ${ENV_VAR} 引用环境变量）
+# 注意：设置 FOURKSJ_COOKIE 后，[[accounts]] 会被忽略，只运行一个 Cookie 会话。
+# 如果没有 Cookie 且使用可无验证码登录的 Discuz 站点，再配置下面的账号：
 # [[accounts]]
-# name = "备用账号"
-# username = "${FOURKSJ_USERNAME_2}"
-# password = "${FOURKSJ_PASSWORD_2}"
+# name = "主账号"
+# username = "${FOURKSJ_USERNAME}"
+# password = "${FOURKSJ_PASSWORD}"
 # enabled = true

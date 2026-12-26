@@ -10,6 +10,15 @@ LOGIN_PAGE = """<!doctype html><html><body>
 <input name="username" /><input type="password" name="password" />
 </form></body></html>"""
 
+LOGIN_CAPTCHA_PAGE = """<!doctype html><html><body>
+<form method="post" action="member.php?mod=logging&amp;action=login&amp;loginhash=Lh9aBc">
+<input type="hidden" name="formhash" value="fh123456" />
+<input name="username" /><input type="password" name="password" />
+</form>
+<span id="seccode_cS"></span>
+<script type="text/javascript">updateseccode('cS', '<div><sec></div>', 'member::logging');</script>
+</body></html>"""
+
 SPACE_PAGE = """<html><body><ul><li><em>K币</em> {coins} 个</li></ul></body></html>"""
 
 CHECKIN_PAGE = """<html><body>
@@ -54,6 +63,8 @@ class MockDiscuzHandler(BaseHTTPRequestHandler):
                 state["login_page_hits"] += 1
                 if state.get("wordpress"):
                     return self._send(200, WORDPRESS_LOGIN_PAGE)
+                if state.get("login_page_captcha"):
+                    return self._send(200, LOGIN_CAPTCHA_PAGE)
                 return self._send(200, LOGIN_PAGE)
             if action == "logout":
                 state["logout_hits"] += 1
@@ -66,7 +77,11 @@ class MockDiscuzHandler(BaseHTTPRequestHandler):
                 state["home_fail_times"] -= 1
                 return self._send(503, "busy")
             if self._has_auth():
-                return self._send(200, "<script>var discuz_uid = '4242';</script>")
+                return self._send(
+                    200,
+                    "<script>var discuz_uid = '4242';</script>"
+                    "<a href=\"member.php?mod=logging&amp;action=logout&amp;formhash=fh_home_7788\">退出</a>",
+                )
             return self._send(200, "<html>guest</html>")
 
         if path == "/space-uid-4242.html":
@@ -130,6 +145,7 @@ class MockDiscuzServer:
             "parked": False,
             "wordpress": False,
             "captcha_login": False,
+            "login_page_captcha": False,
             "checkin_captcha": False,
             "checkin_already": False,
             "checkin_page_captcha": False,

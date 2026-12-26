@@ -22,23 +22,31 @@ DEFAULT_USER_AGENT = (
 )
 
 DEFAULT_CONFIG_TEMPLATE = """# 4KSJ AutoSignin 配置文件
-# 建议通过环境变量提供账号密码，不要把真实密码提交到 Git。
-# 注意：原 www.4ksj.com 已停放，当前脚本适用于 Discuz 论坛（默认保留原签到接口）。
+# 建议通过环境变量 / GitHub Secrets 提供账号密码或 Cookie，不要把真实凭据提交到 Git。
+# 当前默认目标：https://www.4ksj.org（Discuz! X3.5，登录需要图片验证码）。
+# 4ksj.org 的登录页带图形验证码，推荐在浏览器登录后复制 Cookie 到 FOURKSJ_COOKIE，
+# 以 Cookie 会话模式每日访问；纯账号密码模式遇到验证码会如实失败，不会绕过。
 # 先运行 `python3 4ksj.py doctor` 确认目标站点可用。
 
 [site]
-base_url = "https://www.4ksj.com"
+base_url = "https://www.4ksj.org"
+# 运行模式：login = 每日仅登录/验证会话；checkin = 登录后调用 Discuz 签到插件
+mode = "login"
 timeout = 15
 retries = 2
 backoff = 1.5
 # proxy = "http://127.0.0.1:7890"
 verify_tls = true
-# 兼容原站默认签到接口；如目标 Discuz 站点插件不同请按实际修改
+# 账号之间的间隔秒数，避免触发限流
+account_delay = 1.0
+# Cookie 会话：可在浏览器登录后复制 Cookie 请求头填到这里（推荐用 FOURKSJ_COOKIE 环境变量）
+# cookie = "${FOURKSJ_COOKIE}"
+# 以下仅在 mode = "checkin" 时使用；兼容原 4K世界 Discuz 签到接口
 checkin_page_path = "/qiandao/"
 checkin_path = "/qiandao.php?sign={formhash}"
 
 [notify]
-# 以下留空表示不启用；也可直接填写（不建议提交到仓库）
+# 留空表示不启用对应通知
 serverchan_key = ""
 pushplus_token = ""
 webhook_url = ""
@@ -49,7 +57,6 @@ username = "${FOURKSJ_USERNAME}"
 password = "${FOURKSJ_PASSWORD}"
 enabled = true
 """
-
 
 @dataclass
 class Account:
@@ -88,7 +95,9 @@ class NotifyConfig:
 
 @dataclass
 class Settings:
-    base_url: str = "https://www.4ksj.com"
+    base_url: str = "https://www.4ksj.org"
+    mode: str = "login"  # login = 仅登录/验证会话；checkin = 登录并签到
+    cookie: str = ""  # 浏览器登录后的 Cookie 请求头（Cookie 会话模式）
     timeout: float = 15.0
     retries: int = 2
     backoff: float = 1.5
@@ -108,6 +117,9 @@ class Settings:
         """用于日志/JSON 的安全视图，不包含任何密码或通知密钥。"""
         return {
             "base_url": self.base_url,
+            "mode": self.mode,
+            "auth_mode": "cookie" if self.cookie else "password",
+            "cookie_enabled": bool(self.cookie),
             "timeout": self.timeout,
             "retries": self.retries,
             "backoff": self.backoff,
@@ -232,13 +244,17 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
     if not isinstance(site, dict):
         raise ConfigError("配置 [site] 必须是表")
     allowed_site = {
-        "base_url", "timeout", "retries", "backoff", "proxy", "verify_tls",
+        "base_url", "mode", "cookie", "timeout", "retries", "backoff", "proxy", "verify_tls",
         "account_delay", "login_path", "home_path", "checkin_page_path",
         "checkin_path", "logout_path", "user_agent",
     }
     _check_unknown(site, allowed_site, "site")
     if "base_url" in site:
         settings.base_url = str(site["base_url"])
+    if "mode" in site:
+        settings.mode = str(site["mode"] or "").strip().lower()
+    if "cookie" in site:
+        settings.cookie = str(site["cookie"] or "").strip()
     if "timeout" in site:
         settings.timeout = _as_float(site["timeout"], "site.timeout")
     if "retries" in site:
@@ -258,6 +274,10 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
     # 环境变量覆盖 [site]
     if environment.get("FOURKSJ_BASE_URL"):
         settings.base_url = environment["FOURKSJ_BASE_URL"]
+    if environment.get("FOURKSJ_MODE"):
+        settings.mode = environment["FOURKSJ_MODE"].strip().lower()
+    if environment.get("FOURKSJ_COOKIE"):
+        settings.cookie = environment["FOURKSJ_COOKIE"].strip()
     if environment.get("FOURKSJ_TIMEOUT"):
         settings.timeout = _as_float(environment["FOURKSJ_TIMEOUT"], "FOURKSJ_TIMEOUT")
     if environment.get("FOURKSJ_RETRIES"):
@@ -278,14 +298,20 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
     settings.base_url = settings.base_url.strip().rstrip("/")
     if not settings.base_url.startswith(("http://", "https://")):
         raise ConfigError("site.base_url 必须以 http:// 或 https:// 开头")
+    if settings.mode not in ("login", "checkin"):
+        raise ConfigError("site.mode 只能是 login 或 checkin")
     if settings.timeout <= 0:
         raise ConfigError("site.timeout 必须大于 0")
     if settings.retries > 10:
         raise ConfigError("site.retries 不建议超过 10")
-    if "{formhash}" not in settings.checkin_path:
+    if settings.mode == "checkin" and "{formhash}" not in settings.checkin_path:
         raise ConfigError("site.checkin_path 必须包含 {formhash} 占位符")
     if "{formhash}" not in settings.logout_path:
         raise ConfigError("site.logout_path 必须包含 {formhash} 占位符")
+    # 容忍浏览器复制时带上 "Cookie:" 前缀与换行
+    if settings.cookie.lower().startswith("cookie:"):
+        settings.cookie = settings.cookie.split(":", 1)[1].strip()
+    settings.cookie = " ".join(settings.cookie.split())
 
     # ---- [notify] ----
     notify_raw = raw.get("notify", {})
@@ -309,6 +335,12 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
     accounts_raw = raw.get("accounts", [])
     if not isinstance(accounts_raw, list):
         raise ConfigError("配置 [[accounts]] 必须是数组")
+
+    # Cookie 会话模式：只使用一个浏览器会话，不需要也不读取账号密码
+    if settings.cookie:
+        settings.accounts = [Account(username="", password="", name="Cookie 会话", enabled=True)]
+        return settings
+
     accounts: List[Account] = []
     for index, item in enumerate(accounts_raw):
         if not isinstance(item, dict):
@@ -323,19 +355,19 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
             )
         )
 
-    env_username = environment.get("FOURKSJ_USERNAME")
-    env_password = environment.get("FOURKSJ_PASSWORD")
-    if env_username is not None or env_password is not None:
+    env_username = (environment.get("FOURKSJ_USERNAME") or "").strip()
+    env_password = environment.get("FOURKSJ_PASSWORD") or ""
+    if env_username or env_password:
         if not env_username or not env_password:
             raise ConfigError("环境变量 FOURKSJ_USERNAME 与 FOURKSJ_PASSWORD 必须同时设置")
         if accounts:
             target = next((account for account in accounts if account.enabled), accounts[0])
-            target.username = env_username.strip()
+            target.username = env_username
             target.password = env_password
         else:
             accounts.append(
                 Account(
-                    username=env_username.strip(),
+                    username=env_username,
                     password=env_password,
                     name=environment.get("FOURKSJ_ACCOUNT_NAME") or "环境变量账号",
                     enabled=True,
@@ -344,15 +376,15 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
 
     # 支持通过环境变量追加多账号：FOURKSJ_USERNAME_2 / FOURKSJ_PASSWORD_2 ...（2~9）
     for number in range(2, 10):
-        extra_user = environment.get(f"FOURKSJ_USERNAME_{number}")
-        extra_pass = environment.get(f"FOURKSJ_PASSWORD_{number}")
+        extra_user = (environment.get(f"FOURKSJ_USERNAME_{number}") or "").strip()
+        extra_pass = environment.get(f"FOURKSJ_PASSWORD_{number}") or ""
         if extra_user or extra_pass:
             if not extra_user or not extra_pass:
                 raise ConfigError(f"环境变量 FOURKSJ_USERNAME_{number} 与 FOURKSJ_PASSWORD_{number} 必须同时设置")
-            if not any(account.username == extra_user.strip() for account in accounts):
+            if not any(account.username == extra_user for account in accounts):
                 accounts.append(
                     Account(
-                        username=extra_user.strip(),
+                        username=extra_user,
                         password=extra_pass,
                         name=environment.get(f"FOURKSJ_ACCOUNT_NAME_{number}") or f"账号{number}",
                         enabled=True,
@@ -360,7 +392,10 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
                 )
 
     if not accounts:
-        raise ConfigError("未配置账号：请在 config.toml 填写 [[accounts]]，或设置 FOURKSJ_USERNAME / FOURKSJ_PASSWORD")
+        raise ConfigError(
+            "未配置登录凭据：请设置 FOURKSJ_COOKIE（4ksj.org 推荐，绕过图片验证码限制的会话方式），"
+            "或在 config.toml 填写 [[accounts]] / 设置 FOURKSJ_USERNAME 与 FOURKSJ_PASSWORD"
+        )
     enabled_accounts = [account for account in accounts if account.enabled]
     if not enabled_accounts:
         raise ConfigError("所有账号都设置了 enabled = false，没有可执行账号")

@@ -1,37 +1,47 @@
-name: 4KSJ 每日自动签到
+name: 4KSJ 每日随机时间登录
 
 on:
   schedule:
-    # 每天 01:23 UTC（北京时间 09:23）运行；GitHub 定时任务可能有几分钟延迟
-    - cron: "23 1 * * *"
+    # 每天 00:17 UTC（北京时间 08:17）触发，随后在 0~240 分钟内随机延迟执行
+    # 因此每天实际登录时间不固定（约北京时间 08:17–12:17）；GitHub 定时任务也可能有几分钟延迟
+    - cron: "17 0 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "仅校验配置，不实际签到"
+        description: "仅校验配置，不实际登录"
         required: false
         default: "false"
         type: choice
         options: ["false", "true"]
+      delay_max_seconds:
+        description: "手动运行时随机延迟上限（秒），0 表示立即执行"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: fourksj-signin
+  group: fourksj-daily-login
   cancel-in-progress: false
 
 jobs:
-  signin:
+  daily-login:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 需要容纳最长 4 小时的随机等待；GitHub Actions 单个 job 上限为 6 小时
+    timeout-minutes: 360
     env:
+      # 推荐在 4ksj.org 浏览器登录后复制 Cookie 到 Secret FOURKSJ_COOKIE（账号密码登录需图片验证码）
+      FOURKSJ_COOKIE: ${{ secrets.FOURKSJ_COOKIE }}
+      FOURKSJ_MODE: ${{ vars.FOURKSJ_MODE || 'login' }}
+      FOURKSJ_BASE_URL: ${{ vars.FOURKSJ_BASE_URL || 'https://www.4ksj.org' }}
       FOURKSJ_USERNAME: ${{ secrets.FOURKSJ_USERNAME }}
       FOURKSJ_PASSWORD: ${{ secrets.FOURKSJ_PASSWORD }}
       FOURKSJ_SERVERCHAN_KEY: ${{ secrets.FOURKSJ_SERVERCHAN_KEY }}
       FOURKSJ_PUSHPLUS_TOKEN: ${{ secrets.FOURKSJ_PUSHPLUS_TOKEN }}
       FOURKSJ_WEBHOOK_URL: ${{ secrets.FOURKSJ_WEBHOOK_URL }}
-      FOURKSJ_BASE_URL: ${{ vars.FOURKSJ_BASE_URL }}
-      # 若配置了第二个账号，可在仓库 Secrets 中添加以下两项
+      # 若配置了第二个账号（仅密码登录/签到模式有效），可在仓库 Secrets 中添加以下两项
       FOURKSJ_USERNAME_2: ${{ secrets.FOURKSJ_USERNAME_2 }}
       FOURKSJ_PASSWORD_2: ${{ secrets.FOURKSJ_PASSWORD_2 }}
     steps:
@@ -39,12 +49,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 执行签到
+      - name: 执行每日登录
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
+          DELAY_MAX: ${{ github.event_name == 'schedule' && '14400' || inputs.delay_max_seconds }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
             python3 4ksj.py run --dry-run --json
           else
-            python3 4ksj.py run --json
+            python3 4ksj.py run --random-delay "${DELAY_MAX:-0}" --json
           fi
