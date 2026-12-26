@@ -1,5 +1,17 @@
 # 修改记录
 
+## v2.3.0（2026-12-26）
+
+新增自建推送服务（ntfy）支持，可替代 Server酱：
+
+- `NotifyConfig` 新增 `ntfy_url`、`ntfy_topic`、`ntfy_token`；`Notifier` 新增 `_send_ntfy`：JSON `POST` 到 ntfy 服务根地址（`{"topic","title","message","priority":3}`），Token 通过 `Authorization: Bearer tk_...` 发送；地址与主题必须成对配置，部分缺失报 `ConfigError`；失败只记录不抛出。
+- 环境变量：4ksj 使用 `FOURKSJ_NTFY_URL` / `FOURKSJ_NTFY_TOPIC` / `FOURKSJ_NTFY_TOKEN`（也支持 `[notify]` 的 `ntfy_url` / `ntfy_topic` / `ntfy_token`）；V2free 优先 `V2FREE_NTFY_*`，未设置回退 `FOURKSJ_NTFY_*`；`public_dict()` 不输出 Token。
+- 工作流 `signin.yml` 与 `v2free.yml` 增加 ntfy Variables/Secrets 注入；`v2free.yml` 支持 `V2FREE_*` 回退 `FOURKSJ_*`。
+- 新增 `deploy/ntfy/` 一键部署包：`docker-compose.yml`（`binwiederhier/ntfy:latest` + `caddy:2-alpine` 自动 HTTPS；默认 `auth-default-access: deny-all`、消息缓存 72h、Caddy 反向代理、ntfy 仅监听 127.0.0.1:2586 供健康检查；可选的 `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` 用于 iOS 官方 App 即时唤醒，正文仍从自建服务器读取）、`Caddyfile`、`setup.sh`、`.env.example`、`.gitignore`。
+- `setup.sh` 自动安装 Docker（如缺失）、放行 ufw/iptables 80/443、启动服务、等待健康检查、创建管理员 `admin` 与只写机器人 `4ksj`、给 `4ksj` 仅授予主题 `4ksj-push` 的 `write-only` 权限并生成 `tk_...` Token，打印 App 登录密码与 GitHub 配置；`.env` 与 `.github-token` 权限 600 且被忽略。
+- 本地真实容器验证：`binwiederhier/ntfy:latest`（ntfy 2.39.0）启动、创建用户、ACL、Token；`Notifier` 使用 Token 成功发布到 `4ksj-push`，管理员可查询到标题与正文，机器人读取返回 HTTP 403；发现并修正 ntfy 2.39.0 发布接口应 POST 到服务根地址（`/v1/publish` 会被当作主题名报 topic name is not allowed），并修正 Token 提取方式（输出行为 `token tk_... expires ...`）。
+- 测试：新增 5 项 ntfy 单元测试（载荷/Token、无 Token/斜杠、失败不抛出、残缺配置报错、V2free 配置回退与校验），测试总数 93 → 98，全部通过；版本升至 2.3.0；README/.env.example 增加自建推送服务章节与免费服务器对比说明（Oracle Cloud Always Free / Google Cloud / Serv00 / Cloudflare Workers，并说明银行卡验证与风险）。
+
 ## v2.2.0（2026-12-26）
 
 新增 V2free（`https://v2free.org`，SSPanel-Uim）每日不定时签到：

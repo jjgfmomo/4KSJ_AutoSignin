@@ -81,6 +81,10 @@ class NotifyConfig:
     serverchan_key: str = ""
     pushplus_token: str = ""
     webhook_url: str = ""
+    # 自建 ntfy 服务（地址 + 主题必须同时配置；token 可选，用于鉴权发布）
+    ntfy_url: str = ""
+    ntfy_topic: str = ""
+    ntfy_token: str = ""
 
     def enabled_services(self) -> List[str]:
         services = []
@@ -90,7 +94,15 @@ class NotifyConfig:
             services.append("pushplus")
         if self.webhook_url:
             services.append("webhook")
+        if self.ntfy_url and self.ntfy_topic:
+            services.append("ntfy")
         return services
+
+    def validate(self) -> None:
+        if bool(self.ntfy_url) != bool(self.ntfy_topic):
+            raise ConfigError("ntfy 通知需要同时配置 NTFY_URL 与 NTFY_TOPIC（Token 可选）")
+        if self.ntfy_url and not self.ntfy_url.startswith(("http://", "https://")):
+            raise ConfigError("NTFY_URL 必须以 http:// 或 https:// 开头")
 
 
 @dataclass
@@ -317,19 +329,30 @@ def load_settings(config_path: Optional[str] = None, env: Optional[Dict[str, str
     notify_raw = raw.get("notify", {})
     if not isinstance(notify_raw, dict):
         raise ConfigError("配置 [notify] 必须是表")
-    _check_unknown(notify_raw, {"serverchan_key", "pushplus_token", "webhook_url"}, "notify")
+    _check_unknown(
+        notify_raw,
+        {"serverchan_key", "pushplus_token", "webhook_url", "ntfy_url", "ntfy_topic", "ntfy_token"},
+        "notify",
+    )
     settings.notify = NotifyConfig(
         serverchan_key=str(notify_raw.get("serverchan_key", "") or ""),
         pushplus_token=str(notify_raw.get("pushplus_token", "") or ""),
         webhook_url=str(notify_raw.get("webhook_url", "") or ""),
+        ntfy_url=str(notify_raw.get("ntfy_url", "") or ""),
+        ntfy_topic=str(notify_raw.get("ntfy_topic", "") or ""),
+        ntfy_token=str(notify_raw.get("ntfy_token", "") or ""),
     )
     for env_name, attr in (
         ("FOURKSJ_SERVERCHAN_KEY", "serverchan_key"),
         ("FOURKSJ_PUSHPLUS_TOKEN", "pushplus_token"),
         ("FOURKSJ_WEBHOOK_URL", "webhook_url"),
+        ("FOURKSJ_NTFY_URL", "ntfy_url"),
+        ("FOURKSJ_NTFY_TOPIC", "ntfy_topic"),
+        ("FOURKSJ_NTFY_TOKEN", "ntfy_token"),
     ):
         if environment.get(env_name):
-            setattr(settings.notify, attr, environment[env_name])
+            setattr(settings.notify, attr, environment[env_name].strip())
+    settings.notify.validate()
 
     # ---- [[accounts]] ----
     accounts_raw = raw.get("accounts", [])

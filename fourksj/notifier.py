@@ -1,4 +1,4 @@
-"""消息推送：Server酱、PushPlus、通用 Webhook。所有失败只记录不抛出。"""
+"""消息推送：Server酱、PushPlus、通用 Webhook、自建 ntfy。所有失败只记录不抛出。"""
 
 import json
 import logging
@@ -50,6 +50,8 @@ class Notifier:
             results.append(self._send_pushplus(title, content))
         if self.config.webhook_url:
             results.append(self._send_webhook(title, content))
+        if self.config.ntfy_url and self.config.ntfy_topic:
+            results.append(self._send_ntfy(title, content))
         return results
 
     def _safe_request(self, url: str, data: Optional[bytes], headers: Dict[str, str]) -> Tuple[int, bytes]:
@@ -102,3 +104,37 @@ class Notifier:
             return NotificationResult("webhook", ok, f"HTTP {status}")
         except Exception as exc:  # noqa: BLE001
             return NotificationResult("webhook", False, f"推送异常：{exc}")
+    def _send_ntfy(self, title: str, content: str) -> NotificationResult:
+        """向自建 ntfy 服务发布消息（JSON POST 到服务根地址，token 以 Bearer 头传递）。"""
+        url = self.config.ntfy_url.strip()
+        if not url.endswith("/"):
+            url += "/"
+        payload = json.dumps(
+            {
+                "topic": self.config.ntfy_topic.strip(),
+                "title": title,
+                "message": content,
+                "priority": 3,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        token = self.config.ntfy_token.strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            status, raw = self._safe_request(url, payload, headers)
+            try:
+                data = json.loads(raw.decode("utf-8", errors="replace") or "{}")
+            except json.JSONDecodeError:
+                data = {}
+            ok = status // 100 == 2
+            if not isinstance(data, dict):
+                data = {}
+            if ok:
+                detail = str(data.get("id") or f"HTTP {status}")
+            else:
+                detail = str(data.get("error") or data.get("message") or f"HTTP {status}")
+            return NotificationResult("ntfy", ok, detail)
+        except Exception as exc:  # noqa: BLE001
+            return NotificationResult("ntfy", False, f"推送异常：{exc}")

@@ -1,0 +1,45 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: "https://${DOMAIN:?请先在 deploy/ntfy/.env 中设置 DOMAIN}"
+      NTFY_LISTEN_HTTP: ":80"
+      NTFY_BEHIND_PROXY: "true"
+      NTFY_AUTH_FILE: "/var/lib/ntfy/user.db"
+      NTFY_AUTH_DEFAULT_ACCESS: "deny-all"
+      NTFY_CACHE_FILE: "/var/cache/ntfy/cache.db"
+      NTFY_CACHE_DURATION: "72h"
+      NTFY_ATTACHMENT_CACHE_DIR: "/var/cache/ntfy/attachments"
+      # iOS 官方 App 的即时推送需要向 ntfy.sh 发一条“唤醒请求”，消息正文仍从你自己的服务器读取
+      # 安卓、桌面、Web 不需要该中转；如完全不想经过 ntfy.sh，可删除下面这一行（iPhone 会延迟较久）
+      NTFY_UPSTREAM_BASE_URL: "https://ntfy.sh"
+    volumes:
+      - ntfy-data:/var/lib/ntfy
+      - ntfy-cache:/var/cache/ntfy
+    ports:
+      # 仅绑定本机回环地址，供本机健康检查；公网只暴露 Caddy 的 80/443
+      - "127.0.0.1:2586:80"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - ntfy
+    environment:
+      DOMAIN: "${DOMAIN:?请先在 deploy/ntfy/.env 中设置 DOMAIN}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  ntfy-data:
+  ntfy-cache:
+  caddy-data:
+  caddy-config:

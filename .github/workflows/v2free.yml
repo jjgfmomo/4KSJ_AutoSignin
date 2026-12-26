@@ -43,6 +43,10 @@ jobs:
       V2FREE_SERVERCHAN_KEY: ${{ secrets.V2FREE_SERVERCHAN_KEY }}
       V2FREE_PUSHPLUS_TOKEN: ${{ secrets.V2FREE_PUSHPLUS_TOKEN }}
       V2FREE_WEBHOOK_URL: ${{ secrets.V2FREE_WEBHOOK_URL }}
+      # 自建 ntfy 推送（deploy/ntfy 部署后生成）；V2FREE_ 未设置时回退共用 FOURKSJ_
+      V2FREE_NTFY_URL: ${{ vars.V2FREE_NTFY_URL || vars.FOURKSJ_NTFY_URL }}
+      V2FREE_NTFY_TOPIC: ${{ vars.V2FREE_NTFY_TOPIC || vars.FOURKSJ_NTFY_TOPIC }}
+      V2FREE_NTFY_TOKEN: ${{ secrets.V2FREE_NTFY_TOKEN || secrets.FOURKSJ_NTFY_TOKEN }}
       # 可选：与 4KSJ 工作流共用通知通道（V2FREE_ 前缀未设置时回退）
       FOURKSJ_SERVERCHAN_KEY: ${{ secrets.FOURKSJ_SERVERCHAN_KEY }}
       FOURKSJ_PUSHPLUS_TOKEN: ${{ secrets.FOURKSJ_PUSHPLUS_TOKEN }}

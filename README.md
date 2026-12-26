@@ -1,10 +1,10 @@
-# 4KSJ AutoLogin / AutoSignin v2.2
+# 4KSJ AutoLogin / AutoSignin v2.3
 
 一个**零第三方依赖**的自动登录 / 每日签到工具集合：
 
 - **4ksj.org**（4K世界，Discuz! X3.5）：每天在**不固定的时间**执行一次登录/会话校验；保留多账号、Discuz 签到插件适配。
 - **V2free**（`https://v2free.org`，SSPanel-Uim）：每天在**不固定的时间**通过邮箱密码自动登录（或浏览器 Cookie 会话）并签到。
-- 共用能力：Server酱 / PushPlus / Webhook 通知、Docker、GitHub Actions 随机延迟调度与青龙面板部署。
+- 共用能力：Server酱 / PushPlus / Webhook / **自建 ntfy** 推送通知、Docker、GitHub Actions 随机延迟调度与青龙面板部署。
 
 > **2026-12-26 实测站点说明**
 >
@@ -105,7 +105,7 @@ python3 v2free.py --version
 - **退出码**：`0` 签到成功 / 今日已签 / dry-run 跳过；`1` 登录失败、签到失败、人机验证拦截或网络错误；`2` 配置错误。
 - **请求流程**：Cookie 模式直接 `GET /user` 校验登录态（200 视为有效，302 到 `/auth/login` 报失效/不完整）；密码模式先 `GET /auth/login`，再 `POST /auth/login`（同时提交 `passwd` 与 `password` 兼容不同版本），成功后再 `GET /user` 验证，最后 `POST /user/checkin`（携带 `X-Requested-With: XMLHttpRequest`、`Origin`、`Referer` 与 Chrome UA）。
 - **响应分类**：`ret=1` → `success`；`暂时还不能签到` / `今日已签到` → `already`；登录或签到要求验证码 → `CaptchaRequired`；Cloudflare 挑战页 → `CaptchaRequired`；两步验证（`HX-Redirect: /auth/mfa` 或返回“请完成二步认证”）→ 明确报错并提示改用 Cookie 模式。**不绕过任何验证码、两步验证或 Cloudflare 验证。**
-- **通知**：复用现有 `Notifier`，优先读取 `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL`，未设置时回退到 `FOURKSJ_*`。标题：成功为 `V2FREE 每日签到：<接口 msg>`，已签为 `V2FREE 每日签到：今日已签`，失败为 `V2FREE 每日签到：失败`。日志、JSON 与通知均不输出密码或 Cookie。
+- **通知**：复用现有 `Notifier`，支持 Server酱、PushPlus、通用 Webhook 与**自建 ntfy**；优先读取 `V2FREE_*`，未设置时回退到 `FOURKSJ_*`。标题：成功为 `V2FREE 每日签到：<接口 msg>`，已签为 `V2FREE 每日签到：今日已签`，失败为 `V2FREE 每日签到：失败`。日志、JSON 与通知均不输出密码或 Cookie。
 - **JSON 输出**：包含 `service: "v2free"`、`version`、`site`、`auth_mode`、`dry_run`、`started_at`、`finished_at`、`status`、`message`、`account`、`notifications[]`。
 
 V2free 环境变量一览：
@@ -123,6 +123,73 @@ V2free 环境变量一览：
 | `V2FREE_VERIFY_TLS` | `true` | 是否校验证书 |
 | `V2FREE_USER_AGENT` | Chrome 159 UA | 需与浏览器 Cookie/登录环境的 UA 一致，避免绑定失效 |
 | `V2FREE_SERVERCHAN_KEY` / `V2FREE_PUSHPLUS_TOKEN` / `V2FREE_WEBHOOK_URL` | 回退 `FOURKSJ_*` | 通知通道 |
+| `V2FREE_NTFY_URL` / `V2FREE_NTFY_TOPIC` | 回退 `FOURKSJ_NTFY_*` | 自建 ntfy 服务根地址与主题（需同时设置） |
+| `V2FREE_NTFY_TOKEN` | 回退 `FOURKSJ_NTFY_TOKEN` | 自建 ntfy 机器人 Token（`tk_...`，仅写入权限） |
+
+---
+
+## 自建推送服务（ntfy，替代 Server酱，可选）
+
+不想依赖 Server酱，可以在自己的免费服务器上部署开源 **ntfy** 推送服务：手机安装 ntfy App、电脑打开网页后台，全部数据都在你自己的服务器上。项目已内置 `deploy/ntfy` 一键部署包（Docker Compose + Caddy 自动申请 HTTPS 证书），并且通知器原生支持 ntfy。
+
+**服务器怎么来（真实情况）**
+
+| 方案 | 是否真免费 | 门槛 | 适合度 |
+| :--- | :--- | :--- | :--- |
+| **Oracle Cloud Always Free**（甲骨文云永久免费） | 永久免费：ARM 2 OCPU + 12 GB 内存或 2 台 AMD 微型实例、200 GB 存储、10 TB/月出网 | 注册需 Visa/Mastercard 银行卡验证（只验证不扣费，国内部分卡可能失败）；ARM 可能遇到“out of host capacity”；闲置实例可能被回收，重要数据要备份 | 最像“自己的服务器”，适合常驻 ntfy |
+| **Google Cloud Always Free** | 每月 1 台 e2-micro（仅美国 3 个区域）+ 30 GB 标准盘 | 需要结算账号/信用卡；默认外部 IPv4 可能收费、免费出网仅 1 GB 且不含中国大陆方向，容易产生小账单 | 需仔细按免费规格配置 |
+| **Serv00 免费主机** | 免费 3 GB 空间 / 512 MB 内存 / SSH / 免费子域名，不绑卡 | 人工审核数小时到 72 小时、名额有限；共享主机无 root、90 天需登录一次，禁止代理/VPN 等用途 | 可跑轻量服务，但稳定性和权限不如 VPS |
+| **Cloudflare Workers** | 免费 Serverless，不绑卡、自带 HTTPS | 不是传统服务器，不能直接跑 Docker/ntfy | 只适合做轻量转发或自写小程序 |
+
+> 提醒：没有“又完全免费、又不用任何验证、又永久稳定”的服务器。**“购买免费服务器”本质是注册云厂商的免费套餐**，涉及银行卡/手机号/实名验证的部分必须由你本人操作；本工具不会帮你绕过风控或伪造资料。
+
+**部署步骤（以 Ubuntu 22.04/24.04 云服务器为例，Oracle/其它 VPS 通用）**
+
+1. 在云厂商控制台创建一台 Ubuntu 实例，拿到公网 IP；安全组/防火墙放行入站 TCP **80** 和 **443**（SSH 22 保留）。脚本也会尝试放行系统自带防火墙。
+2. 给服务器准备一个域名并解析到该公网 IP：
+   - 免费二级域名：DuckDNS（`https://www.duckdns.org`，创建如 `mypush.duckdns.org`，IP 填服务器公网 IP）；
+   - 或直接使用 `sslip.io`：如服务器 IP 是 `1.2.3.4`，域名就用 `1.2.3.4.sslip.io`（无需注册，但仅建议测试，长期用建议自己的域名）。
+3. 把仓库放到服务器上（`git clone` 或 `scp`），执行：
+
+```bash
+cd 4KSJ_AutoSignin/deploy/ntfy
+DOMAIN=mypush.duckdns.org bash setup.sh
+```
+
+脚本会自动：安装 Docker（如未安装）→ 启动 ntfy + Caddy（自动申请 Let's Encrypt 证书）→ 创建管理员 `admin` 与只写机器人 `4ksj` → 生成 `tk_...` Token → 打印登录密码、Token 和要填到 GitHub 的配置。敏感文件 `deploy/ntfy/.env`、`.github-token` 权限为 600 且已被 `.gitignore` 忽略。
+
+4. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 配置（二选一或都配）：
+
+   | 类型 | 名称 | 值 |
+   | :--- | :--- | :--- |
+   | Variables | `V2FREE_NTFY_URL` | `https://你的域名` |
+   | Variables | `V2FREE_NTFY_TOPIC` | `4ksj-push` |
+   | Secrets | `V2FREE_NTFY_TOKEN` | 脚本输出的 `tk_...` |
+   | Variables | `FOURKSJ_NTFY_URL` / `FOURKSJ_NTFY_TOPIC` | 同上的地址和主题（用于 4ksj.org 登录通知与回退） |
+   | Secrets | `FOURKSJ_NTFY_TOKEN` | 同上的 Token |
+
+   URL 与主题必须成对配置；不配置 ntfy 时保持为空即可。旧的通知通道（Server酱/PushPlus/Webhook）可同时存在。
+
+5. 手机安装 **ntfy** App（iOS App Store / Android Google Play / F-Droid），添加服务器 `https://你的域名`，用 `admin` 和脚本打印的密码登录，订阅主题 `4ksj-push`；网页后台直接打开 `https://你的域名` 登录即可看到历史消息。
+   - iPhone 的 ntfy 官方 App 需要 `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh`（Compose 默认已开启）做即时唤醒：只会把一条“有消息了”的唤醒请求经 ntfy.sh 转发，**消息标题和正文仍然从你的服务器读取**；如果没有开启，iOS 后台通知可能延迟数十分钟到数小时。Android / 桌面 / Web 完全不需要中转。
+   - 如果不想让 iOS 唤醒经过 ntfy.sh，可删掉 `docker-compose.yml` 里的 `NTFY_UPSTREAM_BASE_URL` 后 `docker compose up -d`。
+
+6. 手动测试推送：
+
+```bash
+curl -X POST "https://你的域名/4ksj-push" \
+  -H "Authorization: Bearer tk_你的Token" \
+  -H "Title: 测试推送" \
+  -d "如果你在手机上收到这条消息，说明自建推送服务工作正常"
+```
+
+**安全说明**
+
+- 服务默认 `deny-all`：匿名用户无法读写任何主题。
+- `4ksj` 机器人只对主题 `4ksj-push` 有 **write-only** 权限（测试已验证不能读取历史消息），它的 Token 只放在 GitHub Secrets，不能登录后台。
+- 不要提交 `deploy/ntfy/.env`、`.github-token` 或把 Token 发到聊天/日志；Token 泄露后在服务器执行 `docker compose exec ntfy ntfy token list 4ksj` 查看并 `ntfy token remove <hash>` 吊销，然后重新 `ntfy token add` 并更新 Secret。
+- 更新服务：`cd deploy/ntfy && docker compose pull && docker compose up -d`；备份用户库：`docker compose exec -T ntfy cat /var/lib/ntfy/user.db > user.db.bak`。
+- ntfy 容器默认以官方 `latest` 镜像运行；如需固定版本可把 `image:` 改成具体 tag。
 
 ---
 
@@ -211,8 +278,11 @@ python3 v2free.py [--dry-run] [--json] [--skip-notify] [--random-delay MAX_SECON
 | `serverchan_key` | `FOURKSJ_SERVERCHAN_KEY` | Server酱 SendKey |
 | `pushplus_token` | `FOURKSJ_PUSHPLUS_TOKEN` | PushPlus token |
 | `webhook_url` | `FOURKSJ_WEBHOOK_URL` | 通用 Webhook，POST `{"title": "...", "content": "..."}` |
+| `ntfy_url` | `FOURKSJ_NTFY_URL` | 自建 ntfy 服务根地址（如 `https://push.example.com`），与 `ntfy_topic` 必须同时配置 |
+| `ntfy_topic` | `FOURKSJ_NTFY_TOPIC` | ntfy 主题名（如 `4ksj-push`） |
+| `ntfy_token` | `FOURKSJ_NTFY_TOKEN` | 可选：ntfy 发布 Token（`tk_...`，机器人只写权限） |
 
-通知里不会包含密码或 Cookie；登录模式单账号成功标题为“4K世界每日登录：登录成功”，失败为“4K世界每日登录：失败”。
+通知里不会包含密码或 Cookie；登录模式单账号成功标题为“4K世界每日登录：登录成功”，失败为“4K世界每日登录：失败”。部署自建 ntfy 的方法见下文“自建推送服务”章节。
 
 ### `[[accounts]]` 与多账号（仅非 Cookie 模式）
 
@@ -248,7 +318,7 @@ enabled = true
 
 > Cookie 会过期（通常约 30 天，取决于 Discuz 自动登录设置）；若 Actions 失败提示“Cookie 已失效”，重新在浏览器登录并更新 Secret `FOURKSJ_COOKIE` 即可。
 
-CI 工作流 `.github/workflows/ci.yml` 在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 **93 项测试**（含 4ksj.org 与 v2free 两套 Mock 端到端测试）。
+CI 工作流 `.github/workflows/ci.yml` 在 push/PR 时用 Python 3.11 / 3.12 / 3.14 运行编译检查与 **98 项测试**（含 4ksj.org 与 v2free 两套 Mock 端到端测试、ntfy 通知请求与配置测试）。
 
 ---
 
@@ -342,7 +412,7 @@ docker run --rm -v "$PWD/config.toml:/app/config.toml:ro" \
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests -t . -v   # 93 项测试
+python3 -m unittest discover -s tests -t . -v   # 98 项测试
 python3 scripts/check.py                        # 语法编译检查
 ```
 
@@ -353,3 +423,4 @@ python3 scripts/check.py                        # 语法编译检查
 - v2.0.0：零依赖重写、Discuz 自动签到、多账号、通知、GitHub Actions、54 项测试。
 - v2.1.0：默认目标迁移到 `www.4ksj.org`、`login` 仅登录模式、`FOURKSJ_COOKIE` 会话模式、`--random-delay` 每天不定时间、GitHub Actions 随机延迟、登录验证码 doctor 检测、70 项测试。详见 `CHANGELOG.md`。
 - v2.2.0：新增 V2free（SSPanel-Uim）每日不定时签到（邮箱密码 / 完整 Cookie）、`v2free.yml` 随机延迟工作流、共享 Cookie 工具、23 项新测试（共 93 项）。详见 `CHANGELOG.md`。
+- v2.3.0：新增自建 ntfy 推送通道（`FOURKSJ_NTFY_*` / `V2FREE_NTFY_*`）、`deploy/ntfy` 一键部署包（Docker Compose + Caddy 自动 HTTPS + 用户/Token 初始化脚本）、工作流支持 ntfy、98 项测试。详见 `CHANGELOG.md`。

@@ -495,7 +495,11 @@ def load_settings(env: Optional[Dict[str, str]] = None) -> V2FreeSettings:
         serverchan_key=value("V2FREE_SERVERCHAN_KEY") or value("FOURKSJ_SERVERCHAN_KEY"),
         pushplus_token=value("V2FREE_PUSHPLUS_TOKEN") or value("FOURKSJ_PUSHPLUS_TOKEN"),
         webhook_url=value("V2FREE_WEBHOOK_URL") or value("FOURKSJ_WEBHOOK_URL"),
+        ntfy_url=value("V2FREE_NTFY_URL") or value("FOURKSJ_NTFY_URL"),
+        ntfy_topic=value("V2FREE_NTFY_TOPIC") or value("FOURKSJ_NTFY_TOPIC"),
+        ntfy_token=value("V2FREE_NTFY_TOKEN") or value("FOURKSJ_NTFY_TOKEN"),
     )
+    notify.validate()
     return V2FreeSettings(
         base_url=base_url,
         cookie=cookie,

@@ -401,18 +401,43 @@ class V2FreeConfigAndCliTests(unittest.TestCase):
         self.assertNotIn("secret-pass", public)
         self.assertNotIn("user@example.com", public)
 
+    def test_load_settings_ntfy_env_and_validation(self):
+        env = dict(self.base_env)
+        env.update({
+            "V2FREE_NTFY_URL": "https://push.example.com",
+            "V2FREE_NTFY_TOPIC": "4ksj-push",
+            "V2FREE_NTFY_TOKEN": "tk_secret",
+        })
+        settings = load_settings(env=env)
+        self.assertIn("ntfy", settings.notify.enabled_services())
+        self.assertEqual(settings.notify.ntfy_url, "https://push.example.com")
+        self.assertEqual(settings.notify.ntfy_topic, "4ksj-push")
+        public = json.dumps(settings.public_dict(), ensure_ascii=False)
+        self.assertNotIn("tk_secret", public)
+
+        # 回退 FOURKSJ_NTFY_*，且 V2FREE_* 优先
+        env2 = dict(self.base_env)
+        env2.update({"FOURKSJ_NTFY_URL": "https://fallback.example.com", "FOURKSJ_NTFY_TOPIC": "fallback"})
+        settings2 = load_settings(env=env2)
+        self.assertEqual(settings2.notify.ntfy_url, "https://fallback.example.com")
+        self.assertEqual(settings2.notify.ntfy_topic, "fallback")
+
+        env3 = dict(self.base_env, V2FREE_NTFY_URL="https://push.example.com")
+        with self.assertRaises(ConfigError):
+            load_settings(env=env3)
+
     def test_cli_json_success_and_version(self):
         code, out, err = self.run_cli(["--json", "--skip-notify"], self.base_env)
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(payload["service"], "v2free")
-        self.assertEqual(payload["version"], "2.2.0")
+        self.assertEqual(payload["version"], "2.3.0")
         self.assertEqual(payload["status"], "success")
         self.assertNotIn("secret-pass", out + err)
 
         code, out, err = self.run_cli(["--version"], {})
         self.assertEqual(code, 0)
-        self.assertIn("v2free 2.2.0", out)
+        self.assertIn("v2free 2.3.0", out)
 
     def test_cli_text_output_and_failure_exit_1(self):
         code, out, err = self.run_cli(["--skip-notify"], self.base_env)

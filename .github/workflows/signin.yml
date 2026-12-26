@@ -41,6 +41,10 @@ jobs:
       FOURKSJ_SERVERCHAN_KEY: ${{ secrets.FOURKSJ_SERVERCHAN_KEY }}
       FOURKSJ_PUSHPLUS_TOKEN: ${{ secrets.FOURKSJ_PUSHPLUS_TOKEN }}
       FOURKSJ_WEBHOOK_URL: ${{ secrets.FOURKSJ_WEBHOOK_URL }}
+      # 自建 ntfy 推送（deploy/ntfy 部署后生成）：地址与主题属于仓库 Variables，Token 放 Secrets
+      FOURKSJ_NTFY_URL: ${{ vars.FOURKSJ_NTFY_URL }}
+      FOURKSJ_NTFY_TOPIC: ${{ vars.FOURKSJ_NTFY_TOPIC }}
+      FOURKSJ_NTFY_TOKEN: ${{ secrets.FOURKSJ_NTFY_TOKEN }}
       # 若配置了第二个账号（仅密码登录/签到模式有效），可在仓库 Secrets 中添加以下两项
       FOURKSJ_USERNAME_2: ${{ secrets.FOURKSJ_USERNAME_2 }}
       FOURKSJ_PASSWORD_2: ${{ secrets.FOURKSJ_PASSWORD_2 }}
