@@ -1,0 +1,11 @@
+.git
+.github
+tests
+config.toml
+.env
+.env.*
+__pycache__
+*.pyc
+*.log
+.venv
+node_modules

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fourksj-autosignin"
+version = "2.0.0"
+description = "4KSJ AutoSignin：零依赖的 Discuz 论坛每日自动签到工具（支持多账号、通知、Docker、GitHub Actions、青龙面板）"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "jjgfmomo" }]
+keywords = ["4ksj", "discuz", "autosignin", "qinglong", "checkin"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.scripts]
+4ksj = "fourksj.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fourksj*"]
+
+[tool.setuptools.package-data]
+fourksj = ["py.typed"]

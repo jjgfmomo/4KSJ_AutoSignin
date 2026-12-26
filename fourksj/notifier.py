@@ -1,0 +1,104 @@
+"""消息推送：Server酱、PushPlus、通用 Webhook。所有失败只记录不抛出。"""
+
+import json
+import logging
+import ssl
+from typing import Callable, Dict, List, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from .config import NotifyConfig
+from .models import NotificationResult
+
+logger = logging.getLogger("fourksj.notifier")
+
+# 注入点：测试时可替换为假的 HTTP 发送函数
+RequestFn = Callable[[str, Optional[bytes], Dict[str, str], float], Tuple[int, bytes]]
+
+
+def _default_request(url: str, data: Optional[bytes], headers: Dict[str, str], timeout: float) -> Tuple[int, bytes]:
+    context = ssl.create_default_context()
+    request = Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urlopen(request, timeout=timeout, context=context) as response:
+            return getattr(response, "status", 200), response.read()
+    except HTTPError as exc:
+        try:
+            body = exc.read()
+        except Exception:  # pragma: no cover - 读取错误响应体失败时降级
+            body = b""
+        finally:
+            try:
+                exc.close()
+            except Exception:  # pragma: no cover
+                pass
+        return exc.code, body
+
+
+class Notifier:
+    def __init__(self, config: NotifyConfig, timeout: float = 10.0, request_fn: Optional[RequestFn] = None) -> None:
+        self.config = config
+        self.timeout = timeout
+        self.request_fn: RequestFn = request_fn or _default_request
+
+    def send(self, title: str, content: str) -> List[NotificationResult]:
+        results: List[NotificationResult] = []
+        if self.config.serverchan_key:
+            results.append(self._send_serverchan(title, content))
+        if self.config.pushplus_token:
+            results.append(self._send_pushplus(title, content))
+        if self.config.webhook_url:
+            results.append(self._send_webhook(title, content))
+        return results
+
+    def _safe_request(self, url: str, data: Optional[bytes], headers: Dict[str, str]) -> Tuple[int, bytes]:
+        return self.request_fn(url, data, headers, self.timeout)
+
+    def _send_serverchan(self, title: str, content: str) -> NotificationResult:
+        key = self.config.serverchan_key.strip()
+        host = "https://sctapi.ftqq.com" if "SCT" in key.upper() else "https://sc.ftqq.com"
+        url = f"{host}/{key}.send"
+        body = urlencode({"title": title, "desp": content.replace("\n", "\n\n")}).encode("utf-8")
+        headers = {"Content-Type": "application/x-www-form-urlencoded; charset=utf-8"}
+        try:
+            status, raw = self._safe_request(url, body, headers)
+            data = json.loads(raw.decode("utf-8", errors="replace") or "{}")
+            ok = status // 100 == 2 and (data.get("code") == 0 or data.get("errno") == 0)
+            detail = str(data.get("message") or data.get("msg") or f"HTTP {status}")
+            if not ok and detail == "HTTP 200":
+                detail = "返回内容不是成功状态"
+            return NotificationResult("serverchan", ok, detail)
+        except Exception as exc:  # noqa: BLE001 - 通知失败不影响主流程
+            return NotificationResult("serverchan", False, f"推送异常：{exc}")
+
+    def _send_pushplus(self, title: str, content: str) -> NotificationResult:
+        url = "https://www.pushplus.plus/send"
+        payload = json.dumps(
+            {
+                "token": self.config.pushplus_token.strip(),
+                "title": title,
+                "content": content,
+                "template": "txt",
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        try:
+            status, raw = self._safe_request(url, payload, headers)
+            data = json.loads(raw.decode("utf-8", errors="replace") or "{}")
+            ok = status // 100 == 2 and data.get("code") in (0, 200)
+            detail = str(data.get("msg") or data.get("message") or f"HTTP {status}")
+            return NotificationResult("pushplus", ok, detail)
+        except Exception as exc:  # noqa: BLE001
+            return NotificationResult("pushplus", False, f"推送异常：{exc}")
+
+    def _send_webhook(self, title: str, content: str) -> NotificationResult:
+        payload = json.dumps({"title": title, "content": content}, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        try:
+            status, _ = self._safe_request(self.config.webhook_url, payload, headers)
+            ok = 200 <= status < 300
+            return NotificationResult("webhook", ok, f"HTTP {status}")
+        except Exception as exc:  # noqa: BLE001
+            return NotificationResult("webhook", False, f"推送异常：{exc}")

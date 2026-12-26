@@ -1,0 +1,36 @@
+# 4KSJ AutoSignin 配置文件模板
+# 复制为 config.toml 后使用；建议用环境变量提供账号密码，不要提交真实凭据。
+# 注意：原 www.4ksj.com 已停放，当前脚本适用于 Discuz 论坛（默认保留原签到接口）。
+# 先运行 `python3 4ksj.py doctor` 确认目标站点是否仍为 Discuz 且有签到插件。
+
+[site]
+base_url = "https://www.4ksj.com"
+timeout = 15
+retries = 2
+backoff = 1.5
+# proxy = "http://127.0.0.1:7890"
+verify_tls = true
+# 账号之间的间隔秒数，避免触发限流
+account_delay = 1.0
+# 默认兼容原 4K世界 Discuz 签到接口；其它 Discuz 站点请按实际修改
+checkin_page_path = "/qiandao/"
+checkin_path = "/qiandao.php?sign={formhash}"
+
+[notify]
+# 留空表示不启用对应通知
+serverchan_key = ""
+pushplus_token = ""
+webhook_url = ""
+
+[[accounts]]
+name = "主账号"
+username = "${FOURKSJ_USERNAME}"
+password = "${FOURKSJ_PASSWORD}"
+enabled = true
+
+# 多账号示例：取消注释并改为实际值（建议使用 ${ENV_VAR} 引用环境变量）
+# [[accounts]]
+# name = "备用账号"
+# username = "${FOURKSJ_USERNAME_2}"
+# password = "${FOURKSJ_PASSWORD_2}"
+# enabled = true

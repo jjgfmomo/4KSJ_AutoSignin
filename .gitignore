@@ -1,0 +1,26 @@
+# 本地配置与凭据（禁止提交）
+config.toml
+config.local.toml
+.env
+.env.*
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 系统/编辑器
+.DS_Store
+.idea/
+.vscode/
