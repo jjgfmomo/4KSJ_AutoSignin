@@ -4,9 +4,9 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 
 [vars]
-# 首次让 iPhone 上的 Bark App 注册设备时保持 true；
-# 注册成功后改成 "false" 再执行 `npx wrangler deploy`，即可关闭新设备注册。
-ALLOW_NEW_DEVICE = "true"
+# 已注册自己的 iPhone（2026-12-26）后关闭新设备注册，防止陌生人使用该 Worker 作 APNs 中转。
+# 以后换手机 / 重装 Bark 需要重新注册时，临时改回 "true" 部署一次，注册后再改回 "false"。
+ALLOW_NEW_DEVICE = "false"
 ALLOW_QUERY_NUMS = "true"
 
 [[d1_databases]]

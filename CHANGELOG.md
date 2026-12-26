@@ -15,6 +15,7 @@
   - `wrangler.toml`（Worker 名 `4ksj-bark`、D1 `4ksj-bark-db` 绑定 `database`、`ALLOW_NEW_DEVICE="true"`）、`schema.sql`、`README.md` 与 `.gitignore`。
 - 已部署到 Cloudflare：Worker `https://4ksj-bark.jjgfmomo.workers.dev`，D1 `4ksj-bark-db` 已建表；线上验证 `/healthz`、`/ping`、`/info`、`/register`（模拟设备，验证后已清空）、`/push` 未知设备返回明确错误。
 - 线上实测发现 Cloudflare 会以 `error code: 1010` 拦截 `Python-urllib` 默认 UA，`_send_bark` 已显式携带 `User-Agent: 4KSJ-AutoSignin/2.4`；用模拟设备 + `Notifier` 调用 `/push` 收到 APNs 返回 `BadDeviceToken`（说明 APNs JWT 鉴权和请求链路正常，仅模拟 token 无效），Worker 随后自动清空失效 token，`/info` 设备数回到 0。
+- 真实设备验证：iPhone Bark App 注册成功（`/info` 显示 `devices=1`，设备 key 仅存入 GitHub Secret，不写入仓库）；GitHub Actions 已配置 `FOURKSJ_BARK_URL` Variable 与 `FOURKSJ_BARK_KEY` Secret；用 `Notifier` 发送真实推送返回 `bark True success`；随后将 `wrangler.toml` 的 `ALLOW_NEW_DEVICE` 改为 `"false"` 并重新部署，新设备注册返回 403，已有设备 key 校验仍返回 200。
 - 测试：新增 4 项 Bark 通知测试（载荷/分组、长中文截断与 UTF-8 完整、失败不抛出、残缺配置报错）与 1 项 V2free Bark 环境变量回退/校验测试，测试总数 98 → 103，全部通过；版本升至 2.4.0；README/.env.example/config.example.toml 增补 Bark 部署、iPhone 注册、GitHub Actions 配置与安全说明（关闭新设备注册、workers.dev 国内访问备选方案）。
 
 ## v2.3.0（2026-12-26）
